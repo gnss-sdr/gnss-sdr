@@ -478,6 +478,13 @@ All notable changes to GNSS-SDR will be documented in this file.
   latest antenna calibration (ANTEX) and satellite metadata (SINEX) files
   published by the International GNSS Service and the European GNSS Service
   Centre, for the antenna models of the PPP positioning modes.
+- A new tracking parameter `Tracking_XX.dump_socket` (default empty) sends the
+  records of the DLL/PLL tracking dump to a Unix domain stream socket instead of
+  (or as well as) writing them to the file of `Tracking_XX.dump=true`. Each
+  tracking channel connects to the socket at the given path when it has its
+  first record, sends an 8-byte header (version, system, signal and channel) and
+  then the records, with the layout of the dump file. A reader that is slower
+  than the receiver makes it wait instead of losing records.
 - A new tracking parameter `Tracking_XX.keep_phase_at_secondary_lock` (default
   `false`) applies to signals tracked on a pilot with a secondary code. When set
   to `true`, the carrier keeps the phase that it had when the secondary code was

@@ -328,7 +328,9 @@ Result decode(const std::vector<Gnss_Synchro>& input)
     top->msg_connect(decoder, "telemetry", messages, "store");
     top->msg_connect(decoder, "Nav_msg_from_TLM", nav_messages, "store");
     top->run();
-    for (int i = 0; i < messages->num_messages(); ++i)
+    // num_messages() returns int or size_t, depending on the GNU Radio version.
+    const auto num_messages = static_cast<size_t>(messages->num_messages());
+    for (size_t i = 0; i < num_messages; ++i)
         {
             const auto msg = messages->get_message(i);
             if (pmt::is_any(msg) && pmt::any_ref(msg).type() == typeid(std::shared_ptr<Beidou_Cnav1_Ephemeris>))
@@ -336,7 +338,8 @@ Result decode(const std::vector<Gnss_Synchro>& input)
                     ++result.ephemerides;
                 }
         }
-    for (int i = 0; i < nav_messages->num_messages(); ++i)
+    const auto num_nav_messages = static_cast<size_t>(nav_messages->num_messages());
+    for (size_t i = 0; i < num_nav_messages; ++i)
         {
             const auto msg = nav_messages->get_message(i);
             result.frame_tow_ms.push_back(

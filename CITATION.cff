@@ -50,6 +50,7 @@ authors:
     given-names: Mara
   - affiliation: "Saphyrion SAGL"
     alias: joebre
+    email: joel.brenner@saphyrion.ch
     family-names: Brenner
     given-names: Joel
   - alias: castle055
@@ -64,6 +65,11 @@ authors:
   - email: a.cecilia.luque@gmail.com
     family-names: "Cecilia-Luque"
     given-names: Andrés
+  - affiliation: "Xona Space Systems"
+    alias: edmondj
+    email: julien@xonaspace.com
+    family-names: Edmond
+    given-names: Julien
   - alias: luis-esteve
     email: luis@epsilon-formacion.com
     family-names: Esteve
@@ -77,6 +83,10 @@ authors:
   - email: daniel.co@bluewin.ch
     family-names: Fehr
     given-names: Daniel
+  - alias: BenGant
+    email: indigma04@gmail.com
+    family-names: Gant
+    given-names: Ben
   - alias: cesaaargm
     affiliation: "Technische Universität Braunschweig"
     email: c.ghionoiu-martinez@tu-braunschweig.de
@@ -99,6 +109,11 @@ authors:
     email: malte.lenhart@mailbox.org
     family-names: Lenhart
     given-names: Malte
+  - affiliation: "Sun Yat-sen University (SYSU)"
+    alias: Doct0rLu
+    email: lujj29@mail2.sysu.edu.cn
+    family-names: Lu
+    given-names: Jianjun
   - alias: jwmelto
     email: jim.melton@sncorp.com
     family-names: Melton
@@ -118,6 +133,11 @@ authors:
     email: cillian.odriscoll@gmail.com
     family-names: "O'Driscoll"
     given-names: Cillian
+  - alias: OuWenhao16
+    affiliation: "Sun Yat-sen University (SYSU)"
+    email: ouwh@mail2.sysu.edu.cn
+    family-names: Ou
+    given-names: Wenhao
   - alias: vladisslav2011
     email: vladisslav2011@gmail.com
     family-names: P
@@ -143,14 +163,14 @@ authors:
   - alias: antonioramosdet
     family-names: Ramos
     given-names: Antonio
-  - alias: seanstone
-    email: seanstone5923@gmail.com
-    family-names: Shin
-    given-names: En
   - alias: jschindehette
     email: jschindehette@geontech.com
     family-names: Schindehette
     given-names: Josh
+  - alias: seanstone
+    email: seanstone5923@gmail.com
+    family-names: Shin
+    given-names: En
   - alias: orlando017
     email: wsilberm@google.com
     family-names: Silberman
@@ -166,11 +186,6 @@ authors:
     email: spvdlinden@gmail.com
     family-names: "van der Linden"
     given-names: Stefan
-  - alias: OuWenhao16
-    affiliation: "Sun Yat-sen University (SYSU)"
-    email: ouwh@mail2.sysu.edu.cn
-    family-names: Ou
-    given-names: Wenhao
   - alias: phillipvu
     email: phillip.wu19@gmail.com
     family-names: Vu

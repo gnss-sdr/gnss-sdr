@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# SPDX-FileCopyrightText: 2011-2025 Carles Fernandez-Prades <carles.fernandez@cttc.es>
+# SPDX-FileCopyrightText: 2011-2026 Carles Fernandez-Prades <carles.fernandez@cttc.es>
 
 GNSS-SDR Authorship
 --------------------------------------------------------------------------------
@@ -48,6 +48,7 @@ Pau Closas               pau.closas@northeastern.edu            Consultant
 Andres Cecilia Luque     a.cecilia.luque@gmail.com              Contributor
 Anthony Arnold           anthony.arnold@uqconnect.edu.au        Contributor
 Antonio Ramos            antonio.ramosdet@gmail.com             Contributor
+Ben Gant                 indigma04@gmail.com                    Contributor
 Carlos Avilés            carlos.avilesr@googlemail.com          Contributor
 Cesare Ghionoiu Martinez c.ghionoiu-martinez@tu-braunschweig.de Contributor
 Cillian O'Driscoll       cillian.odriscoll@gmail.com            Contributor
@@ -61,8 +62,11 @@ Gerald LaMountain        gerald@gece.neu.edu                    Contributor
 huangchuhan              huangchh37@mail2.sysu.edu.cn           Contributor
 Into Pääkkönen           into.paakkonen@aalto.fi                Contributor
 Irene Pérez Riega        iperrie@inta.es                        Contributor
+Jianjun Lu               lujj29@mail2.sysu.edu.cn               Contributor
 Jim Melton               jim.melton@sncorp.com                  Contributor
+Joel Brenner             joel.brenner@saphyrion.ch              Contributor
 Josh Schindehette        jschindehette@geontech.com             Contributor
+Julien Edmond            julien@xonaspace.com                   Contributor
 Leonardo Tonetto         tonetto.dev@gmail.com                  Contributor
 Malte Lenhart            malte.lenhart@mailbox.org              Contributor
 Mara Branzanti           mara.branzanti@gmail.com               Contributor

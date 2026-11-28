@@ -132,6 +132,9 @@ All notable changes to GNSS-SDR will be documented in this file.
   Galileo E5a and E5b, and QZSS L5 signals, which did not remove the secondary
   code from the symbols delivered to the telemetry decoder. This weakened them,
   and left the Galileo E5b carrier phase half a cycle off.
+- Fixed the BeiDou B1C telemetry decoder when the data component is tracked
+  (`Tracking_1D.track_pilot=false`). It never synchronized to the B-CNAV1
+  frames, so those channels delivered no navigation data.
 
 ### Improvements in Efficiency:
 
@@ -316,6 +319,11 @@ All notable changes to GNSS-SDR will be documented in this file.
 - In the Galileo OSNMA strict mode, `PVT.iono_model=Broadcast` no longer uses
   the Klobuchar coefficients broadcast by GPS or QZSS, which OSNMA does not
   authenticate, but default ones.
+- Fixed the BeiDou B1C telemetry decoder when it recovers the B-CNAV1 frame
+  synchronization after a failed frame. It could then deliver a time of week 18
+  s or 1 ms off, or never synchronize again, depending on where the frame
+  boundaries fell and on the level of the pilot prompt. The decoder now only
+  decodes whole frames, taken from the data correlator.
 
 ### Improvements in Reproducibility:
 

@@ -67,12 +67,40 @@ void bch(std::vector<float>& frame, unsigned message, int length, int bits, cons
         }
 }
 
+// Pseudo-random bits from first_bit on, followed by their CRC-24Q.
+template <size_t N>
+void fill_payload(std::array<uint8_t, N>& bits, size_t first_bit, uint32_t seed)
+{
+    const size_t data_bits = N - BEIDOU_CNAV1_CRC_BITS;
+    uint32_t crc = 0U;
+    for (size_t i = 0; i < data_bits; ++i)
+        {
+            seed = seed * 1664525U + 1013904223U;
+            bits[i] = i < first_bit ? 0U : static_cast<uint8_t>(seed >> 31U);
+            const uint32_t feedback = ((crc >> 23U) & 1U) ^ bits[i];
+            crc = ((crc << 1U) & 0xFFFFFFU) ^ (feedback != 0U ? 0x864CFBU : 0U);
+        }
+    for (size_t i = 0; i < BEIDOU_CNAV1_CRC_BITS; ++i)
+        {
+            bits[data_bits + i] = static_cast<uint8_t>((crc >> (23U - i)) & 1U);
+        }
+}
+
 // All-zero payloads have zero CRC and are LDPC codewords. For the CRC-negative
 // case, encode a nonzero payload without updating its CRC: FEC still succeeds.
-std::vector<float> frame(unsigned soh, bool valid_crc = true)
+// An all-zero payload gives the same symbol all over subframes 2 and 3, so a
+// window that does not start at the frame start can still hold codewords:
+// with_payload fills the fields after WN, HOW, IODC and IODE, and subframe 3
+// after its page type, as in a broadcast frame.
+std::vector<float> frame(unsigned soh, bool valid_crc = true, bool with_payload = false)
 {
     std::array<uint8_t, BEIDOU_CNAV1_SF2_DATA_BITS> sf2{};
     std::array<uint8_t, BEIDOU_CNAV1_SF3_DATA_BITS> sf3{};
+    if (with_payload)
+        {
+            fill_payload(sf2, 39, 1U);
+            fill_payload(sf3, 6, soh);
+        }
     if (!valid_crc)
         {
             sf2[0] = 1U;
@@ -103,9 +131,9 @@ std::vector<float> frame(unsigned soh, bool valid_crc = true)
     return result;
 }
 
-std::vector<Gnss_Synchro> stream(bool valid_crc = true, float data_sign = 1.0F, float pilot_sign = 1.0F, int following_frames = 0)
+std::vector<Gnss_Synchro> stream(bool valid_crc = true, float data_sign = 1.0F, float pilot_sign = 1.0F, int following_frames = 0, bool with_payload = false)
 {
-    const auto first = frame(1, valid_crc);
+    const auto first = frame(1, valid_crc, with_payload);
     auto symbols = first;
     std::vector<Gnss_Synchro> result;
     for (int t = 0; t <= n * (following_frames + 1); ++t)
@@ -124,37 +152,13 @@ std::vector<Gnss_Synchro> stream(bool valid_crc = true, float data_sign = 1.0F, 
             symbol.Flag_valid_symbol_output = t >= n;
             if (t >= n && chip == 0)
                 {
-                    symbols = frame(1 + t / n);
+                    symbols = frame(1 + t / n, true, with_payload);
                 }
             symbol.Prompt_I = symbols[chip] * data_sign * (t < n ? secondary : 1.0F);
             symbol.Prompt_Q = 8.0F * secondary * pilot_sign;
             result.push_back(symbol);
         }
     return result;
-}
-
-// Keep the pilot correlation signs but set the I/Q projector's phase to zero.
-// The input amplitudes and power-of-two scaling give exact cancellation of
-// the imaginary sum of (I+jQ)^2 over the 1800-symbol candidate.
-void balance_pilot_for_raw_decode(std::vector<Gnss_Synchro>& input)
-{
-    const auto begin = input.begin() + 1;
-    const auto end = begin + n;
-    const auto positive = std::count_if(begin, end, [](const auto& s) { return s.Prompt_I * s.Prompt_Q > 0.0; });
-    const auto negative = std::count_if(begin, end, [](const auto& s) { return s.Prompt_I * s.Prompt_Q < 0.0; });
-    for (auto it = begin; it != end; ++it)
-        {
-            const double product = it->Prompt_I * it->Prompt_Q;
-            if (product > 0.0)
-                {
-                    it->Prompt_Q *= negative;
-                }
-            else if (product < 0.0)
-                {
-                    it->Prompt_Q *= positive;
-                }
-            it->Prompt_Q /= 65536.0;
-        }
 }
 
 // Erase data samples at negative secondary-code chips. BCH and LDPC can
@@ -170,7 +174,81 @@ std::vector<Gnss_Synchro> decodable_without_wipe()
                     input[i].Prompt_I = 0.0;
                 }
         }
-    balance_pilot_for_raw_decode(input);
+    return input;
+}
+
+// GPS time of week at the end of symbol t, counted from the first frame start.
+uint32_t tow_ms(int t)
+{
+    return 32000U + 10U * static_cast<uint32_t>(t + 1);
+}
+
+// While it has no frame synchronization, the decoder looks for the pilot
+// secondary code once every n symbols, counted from its first input. Leading
+// invalid symbols place that epoch at frame symbol epoch_symbol.
+int shift_search_epoch(std::vector<Gnss_Synchro>& input, int epoch_symbol)
+{
+    const int pad = n - 1 - epoch_symbol;
+    input.insert(input.begin(), pad, Gnss_Synchro{});
+    return pad;
+}
+
+// Prompt_Q is the pilot correlator, not the quadrature of the data symbol:
+// its level relative to Prompt_I depends on the tracking configuration.
+void scale_pilot(std::vector<Gnss_Synchro>& input, double factor)
+{
+    for (auto& symbol : input)
+        {
+            symbol.Prompt_Q *= factor;
+        }
+}
+
+// F recovered at first lock, nine unusable frames that make the decoder drop
+// frame synchronization, and three clean frames.
+std::vector<Gnss_Synchro> sync_loss_stream()
+{
+    auto input = stream(true, 1.0F, 1.0F, 12);
+    input.pop_back();
+    for (int t = n; t < 10 * n; ++t)
+        {
+            input[t].Prompt_I = 0.0;
+        }
+    return input;
+}
+
+// Tracking of the data component: every symbol is valid, from the first one
+// on, and Prompt_Q is the quadrature of the data correlator, with no pilot.
+// The first symbol received is frame symbol first_symbol. The decoder finds
+// the frames by trial, so they carry a payload.
+std::vector<Gnss_Synchro> data_only_stream(int frames, int first_symbol, float data_sign)
+{
+    auto input = stream(true, data_sign, 1.0F, frames - 1, true);
+    input.pop_back();
+    uint32_t noise = 1U;
+    for (int t = 0; t < frames * n; ++t)
+        {
+            if (t < n && BEIDOU_B1C_PILOT_SECONDARY_CODE[prn - 1][t] == '1')
+                {
+                    input[t].Prompt_I = -input[t].Prompt_I;  // No pilot secondary-code sign.
+                }
+            noise = noise * 1664525U + 1013904223U;
+            input[t].Prompt_Q = (noise >> 31U) != 0U ? 0.5 : -0.5;
+            input[t].Flag_valid_symbol_output = true;
+        }
+    input.erase(input.begin(), input.begin() + first_symbol);
+    return input;
+}
+
+// F cannot be recovered at first lock: the three frames that follow are
+// decoded from the symbols received after it.
+std::vector<Gnss_Synchro> post_lock_stream()
+{
+    auto input = stream(true, 1.0F, 1.0F, 3);
+    input.pop_back();
+    for (int t = 0; t < 100; ++t)
+        {
+            input[t].Prompt_I = 0.0;
+        }
     return input;
 }
 
@@ -250,7 +328,7 @@ Result decode(const std::vector<Gnss_Synchro>& input)
     top->msg_connect(decoder, "telemetry", messages, "store");
     top->msg_connect(decoder, "Nav_msg_from_TLM", nav_messages, "store");
     top->run();
-    for (size_t i = 0; i < messages->num_messages(); ++i)
+    for (int i = 0; i < messages->num_messages(); ++i)
         {
             const auto msg = messages->get_message(i);
             if (pmt::is_any(msg) && pmt::any_ref(msg).type() == typeid(std::shared_ptr<Beidou_Cnav1_Ephemeris>))
@@ -258,7 +336,7 @@ Result decode(const std::vector<Gnss_Synchro>& input)
                     ++result.ephemerides;
                 }
         }
-    for (size_t i = 0; i < nav_messages->num_messages(); ++i)
+    for (int i = 0; i < nav_messages->num_messages(); ++i)
         {
             const auto msg = nav_messages->get_message(i);
             result.frame_tow_ms.push_back(
@@ -352,7 +430,6 @@ TEST(BeidouB1cTelemetryDecoderTest, DoesNotTreatANearbyPilotLagAsTheFirstLockWra
             input[i].Prompt_Q = secondary[(i + 1) % n] == '0' ? 8.0 : -8.0;
         }
     input[100].Prompt_Q = -input[100].Prompt_Q;  // Make the match loose.
-    balance_pilot_for_raw_decode(input);
     expect_rejected(input);
 }
 
@@ -429,4 +506,175 @@ TEST(BeidouB1cTelemetryDecoderTest, RejectsValidLdpcCodewordWithBadCrc)
     EXPECT_EQ(fail_stage, 6);  // LDPC succeeded, SF2 CRC failed.
     EXPECT_FALSE(nav.have_new_ephemeris());
     expect_rejected(stream(false));
+}
+
+TEST(BeidouB1cTelemetryDecoderTest, ResynchronizesWithExactTimeAfterSyncLoss)
+{
+    using namespace b1c_telemetry_test;
+    // With the search epoch at frame symbols 10 and 50, the window it sees
+    // holds the SOH word of the previous frame, or parts of two SOH words.
+    for (const int epoch_symbol : {10, 50, 400, n - 1})
+        {
+            auto input = sync_loss_stream();
+            scale_pilot(input, 0.25);  // |Prompt_Q| = |Prompt_I| / 2
+            const int pad = shift_search_epoch(input, epoch_symbol);
+            const auto result = decode(input);
+            ASSERT_EQ(result.symbols.size(), input.size());
+            // F and the three clean frames.
+            EXPECT_EQ(result.ephemerides, 4U) << epoch_symbol;
+            EXPECT_EQ(result.frame_tow_ms, (std::vector<int32_t>{50010, 230000, 248000, 266000})) << epoch_symbol;
+            for (int t = 0; t < 13 * n; ++t)
+                {
+                    const auto& symbol = result.symbols[pad + t];
+                    // No time before first lock, nor from the ninth failed
+                    // frame to the end of the first clean one.
+                    const bool timed = (t >= n && t < 10 * n - 1) || t >= 11 * n - 1;
+                    ASSERT_EQ(symbol.Flag_valid_word, timed) << epoch_symbol << " " << t;
+                    if (timed)
+                        {
+                            ASSERT_EQ(symbol.TOW_at_current_symbol_ms, tow_ms(t)) << epoch_symbol << " " << t;
+                        }
+                }
+        }
+}
+
+TEST(BeidouB1cTelemetryDecoderTest, DecodesFramesEndingAtThePilotSearchEpoch)
+{
+    using namespace b1c_telemetry_test;
+    for (const float data_sign : {1.0F, -1.0F})
+        {
+            // No leading symbols: every frame ends at a search epoch.
+            auto input = post_lock_stream();
+            for (auto& symbol : input)
+                {
+                    symbol.Prompt_I *= data_sign;
+                }
+            const auto result = decode(input);
+            ASSERT_EQ(result.symbols.size(), static_cast<size_t>(4 * n));
+            EXPECT_EQ(result.ephemerides, 3U);
+            EXPECT_EQ(result.frame_tow_ms, (std::vector<int32_t>{68000, 86000, 104000}));
+            for (int t = 0; t < 4 * n; ++t)
+                {
+                    const bool timed = t >= 2 * n - 1;
+                    ASSERT_EQ(result.symbols[t].Flag_valid_word, timed) << t;
+                    if (timed)
+                        {
+                            ASSERT_EQ(result.symbols[t].TOW_at_current_symbol_ms, tow_ms(t)) << t;
+                            EXPECT_EQ(result.symbols[t].Flag_PLL_180_deg_phase_locked, data_sign < 0.0F);
+                        }
+                }
+        }
+}
+
+TEST(BeidouB1cTelemetryDecoderTest, DecodesDataWhateverThePilotLevel)
+{
+    using namespace b1c_telemetry_test;
+    // stream() sets |Prompt_Q| = 2 |Prompt_I|.
+    for (const double pilot_scale : {0.25, 0.5, 1.0, 4.0})
+        {
+            auto aligned = post_lock_stream();
+            scale_pilot(aligned, pilot_scale);
+            auto result = decode(aligned);
+            EXPECT_EQ(result.ephemerides, 3U) << pilot_scale;
+            EXPECT_EQ(result.frame_tow_ms, (std::vector<int32_t>{68000, 86000, 104000})) << pilot_scale;
+
+            auto lost = sync_loss_stream();
+            scale_pilot(lost, pilot_scale);
+            const int pad = shift_search_epoch(lost, 400);
+            result = decode(lost);
+            EXPECT_EQ(result.ephemerides, 4U) << pilot_scale;
+            EXPECT_EQ(result.frame_tow_ms, (std::vector<int32_t>{50010, 230000, 248000, 266000})) << pilot_scale;
+            ASSERT_EQ(result.symbols.size(), lost.size());
+            ASSERT_TRUE(result.symbols.back().Flag_valid_word) << pilot_scale;
+            EXPECT_EQ(result.symbols.back().TOW_at_current_symbol_ms, tow_ms(13 * n - 1)) << pilot_scale;
+            EXPECT_FALSE(result.symbols[pad + 11 * n - 2].Flag_valid_word) << pilot_scale;
+        }
+}
+
+TEST(BeidouB1cTelemetryDecoderTest, FindsFrameBoundariesFromThePilot)
+{
+    using namespace b1c_telemetry_test;
+    // The first valid symbol arrives before the decoder holds a whole window,
+    // so only the pilot secondary code tells where the frames end.
+    const int skipped = 100;
+    auto input = stream(true, 1.0F, 1.0F, 3);
+    input.pop_back();
+    input.erase(input.begin(), input.begin() + skipped);
+    const auto result = decode(input);
+    ASSERT_EQ(result.symbols.size(), input.size());
+    EXPECT_EQ(result.ephemerides, 3U);
+    EXPECT_EQ(result.frame_tow_ms, (std::vector<int32_t>{68000, 86000, 104000}));
+    for (int t = skipped; t < 4 * n; ++t)
+        {
+            const bool timed = t >= 2 * n - 1;
+            ASSERT_EQ(result.symbols[t - skipped].Flag_valid_word, timed) << t;
+            if (timed)
+                {
+                    ASSERT_EQ(result.symbols[t - skipped].TOW_at_current_symbol_ms, tow_ms(t)) << t;
+                }
+        }
+}
+
+TEST(BeidouB1cTelemetryDecoderTest, SynchronizesWhenTheDataComponentIsTracked)
+{
+    using namespace b1c_telemetry_test;
+    for (const float data_sign : {1.0F, -1.0F})
+        {
+            for (const int first_symbol : {0, 1, 700, n - 1})
+                {
+                    const auto input = data_only_stream(5, first_symbol, data_sign);
+                    const auto result = decode(input);
+                    ASSERT_EQ(result.symbols.size(), input.size());
+                    // The first frame received whole ends at symbol first_end.
+                    const int first_end = first_symbol == 0 ? n - 1 : 2 * n - 1;
+                    std::vector<int32_t> frame_tow_ms;
+                    for (int t = first_end; t < 5 * n; t += n)
+                        {
+                            frame_tow_ms.push_back(static_cast<int32_t>(tow_ms(t)));
+                        }
+                    EXPECT_EQ(result.ephemerides, frame_tow_ms.size()) << first_symbol;
+                    EXPECT_EQ(result.frame_tow_ms, frame_tow_ms) << first_symbol;
+                    for (int t = first_symbol; t < 5 * n; ++t)
+                        {
+                            const auto& symbol = result.symbols[t - first_symbol];
+                            const bool timed = t >= first_end;
+                            ASSERT_EQ(symbol.Flag_valid_word, timed) << first_symbol << " " << t;
+                            if (timed)
+                                {
+                                    ASSERT_EQ(symbol.TOW_at_current_symbol_ms, tow_ms(t)) << first_symbol << " " << t;
+                                    EXPECT_EQ(symbol.Flag_PLL_180_deg_phase_locked, data_sign < 0.0F);
+                                }
+                        }
+                }
+        }
+}
+
+TEST(BeidouB1cTelemetryDecoderTest, ResynchronizesWhenTheDataComponentIsTracked)
+{
+    using namespace b1c_telemetry_test;
+    // Two frames, nine unusable ones that make the decoder drop frame
+    // synchronization, and three frames with the opposite polarity, as after
+    // a half-cycle slip of the carrier loop.
+    const int first_symbol = 700;
+    auto input = data_only_stream(15, first_symbol, 1.0F);
+    for (int t = 3 * n; t < 15 * n; ++t)
+        {
+            auto& symbol = input[t - first_symbol];
+            symbol.Prompt_I = t < 12 * n ? 0.0 : -symbol.Prompt_I;
+        }
+    const auto result = decode(input);
+    ASSERT_EQ(result.symbols.size(), input.size());
+    EXPECT_EQ(result.ephemerides, 5U);
+    EXPECT_EQ(result.frame_tow_ms, (std::vector<int32_t>{68000, 86000, 266000, 284000, 302000}));
+    for (int t = first_symbol; t < 15 * n; ++t)
+        {
+            const auto& symbol = result.symbols[t - first_symbol];
+            const bool timed = (t >= 2 * n - 1 && t < 12 * n - 1) || t >= 13 * n - 1;
+            ASSERT_EQ(symbol.Flag_valid_word, timed) << t;
+            if (timed)
+                {
+                    ASSERT_EQ(symbol.TOW_at_current_symbol_ms, tow_ms(t)) << t;
+                    EXPECT_EQ(symbol.Flag_PLL_180_deg_phase_locked, t >= 13 * n - 1) << t;
+                }
+        }
 }

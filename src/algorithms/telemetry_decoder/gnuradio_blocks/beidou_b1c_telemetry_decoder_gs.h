@@ -46,7 +46,7 @@ private:
         const Gnss_Satellite& satellite, const Tlm_Conf& conf);
 
     beidou_b1c_telemetry_decoder_gs(const Gnss_Satellite& satellite, const Tlm_Conf& conf);
-    bool decode_frame_from_window(const Gnss_Synchro* window, int32_t start_offset, bool invert);
+    bool decode_frame_from_window(const Gnss_Synchro* window, bool invert);
     void publish_navigation(double cn0_db_hz);
 
     Beidou_Cnav1_Navigation_Message d_nav;
@@ -60,7 +60,8 @@ private:
     int32_t d_channel{};
     int32_t d_stat{};
     int32_t d_CRC_error_counter{};
-    int32_t d_frame_soh_offset{0};
+    int32_t d_frame_end_phase{-1};  // symbol count, modulo the frame length, at which frames end; -1 if unknown
+    int32_t d_valid_symbols{0};     // valid symbols in a row, up to the frame length
     uint32_t d_TOW_at_current_symbol_ms{};
     uint32_t d_symbol_duration_ms{};
     bool d_flag_valid_word{false};
@@ -73,8 +74,6 @@ private:
     bool d_dump_crc_stats{false};
     bool d_tow_to_trk{false};
     bool d_prev_valid_symbol_output{false};
-    bool d_await_post_lock_frame_decode{false};
-    uint32_t d_post_lock_valid_symbols{0U};
 };
 
 #endif

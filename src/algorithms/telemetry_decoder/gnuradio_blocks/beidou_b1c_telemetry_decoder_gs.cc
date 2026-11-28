@@ -467,7 +467,7 @@ int beidou_b1c_telemetry_decoder_gs::general_work(
 #else
                             const auto default_precision{std::cout.precision()};
 #endif
-                            std::cout << "B-CNAV1 frame sync on channel " << d_channel
+                            LOG(INFO) << "B-CNAV1 frame sync on channel " << d_channel
                                       << ", satellite " << d_satellite
                                       << ", TOW=" << std::setprecision(3) << d_nav.get_tow_s()
                                       << std::setprecision(default_precision) << " s" << std::endl;

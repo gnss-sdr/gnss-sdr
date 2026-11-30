@@ -60,6 +60,15 @@ inline uint32_t wrap_s_to_ms(double tow_s)
 }
 
 
+// Seconds rounded to the nearest millisecond. Rounding down instead loses a
+// whole millisecond whenever a correction of a few nanoseconds leaves the
+// value just below one, as GLONASS tau_c + tau_GPS < 0 does.
+inline double round_s_to_ms(double tow_s)
+{
+    return std::round(tow_s * 1000.0) / 1000.0;
+}
+
+
 inline int64_t to_ms(double tow_s)
 {
     return static_cast<int64_t>(tow_s * 1000.0);

@@ -494,6 +494,21 @@ int32_t reference_week_offset(double reference_tow_s, double transmission_tow_s)
 }
 
 
+/*
+ * BDT seconds of week from the receiver time, which is kept in GPST seconds of
+ * week also for BeiDou-only receivers
+ */
+double gpst_tow_to_bdt_tow(double gpst_tow)
+{
+    double bdt_tow = std::fmod(gpst_tow - BEIDOU_DNAV_BDT2GPST_LEAP_SEC_OFFSET, BEIDOU_DNAV_SECONDS_PER_WEEK);
+    if (bdt_tow < 0.0)
+        {
+            bdt_tow += BEIDOU_DNAV_SECONDS_PER_WEEK;
+        }
+    return bdt_tow;
+}
+
+
 boost::posix_time::ptime beidou_observation_epoch(const Gnss_Ephemeris& eph, double bdt_tow)
 {
     // The available broadcast can belong to the adjacent BDT week.
@@ -2799,7 +2814,8 @@ Rinex_Printer::Rinex_Printer(uint32_t signal_enabled_flags,
                             // which has no RINEX 3 header representation.
                             d_rinex_header_beidou_iono_updated(!d_flags.check_any_enabled(BDS_B1, BDS_B3)),
                             d_rinex_header_beidou_time_updated(!d_flags.has_beidou),
-                            d_rinex_header_written(false)
+                            d_rinex_header_written(false),
+                            d_first_obs_time_pending(false)
 {
     std::map<std::string, std::fstream&> fileMap = {
         {navfilename, navFile},
@@ -3014,11 +3030,7 @@ void Rinex_Printer::print_rinex_annotation(const Rtklib_Solver* pvt_solver,
     else if (d_flags.has_beidou)
         {
             // Observables carry GPST seconds of week; broadcast WN/tow are in BDT.
-            double bdt_tow = std::fmod(rx_time - BEIDOU_DNAV_BDT2GPST_LEAP_SEC_OFFSET, BEIDOU_DNAV_SECONDS_PER_WEEK);
-            if (bdt_tow < 0.0)
-                {
-                    bdt_tow += BEIDOU_DNAV_SECONDS_PER_WEEK;
-                }
+            const double bdt_tow = gpst_tow_to_bdt_tow(rx_time);
             if (has_beidou_cnav1_eph)
                 {
                     system_time = beidou_observation_epoch(beidou_cnav1_ephemeris_iter->second, bdt_tow);
@@ -3365,7 +3377,7 @@ void Rinex_Printer::print_rinex_annotation(const Rtklib_Solver* pvt_solver,
                         {
                             if (!leap_second_line.empty())
                                 {
-                                    update_obs_header(obsFile, leap_second_line);
+                                    update_obs_header(obsFile, leap_second_line, "LEAP SECONDS");
                                     nav_header_info.emplace_back("", "LEAP SECONDS", std::move(leap_second_line));
                                 }
 
@@ -3392,6 +3404,8 @@ void Rinex_Printer::log_rinex_nav_v4_aux_records(const Rtklib_Solver* pvt_solver
     bool records_written = false;
     std::string leap_second_line;
     const double tow = fmod(rx_time, 604800.0);
+    // Transmission times of BeiDou records are given in BDT (RINEX 4.02, Section 6.11)
+    const double bdt_tow = gpst_tow_to_bdt_tow(rx_time);
 
     if (d_flags.check_any_enabled(GPS_1C) && !pvt_solver->gps_ephemeris_map.empty())
         {
@@ -3673,7 +3687,7 @@ void Rinex_Printer::log_rinex_nav_v4_aux_records(const Rtklib_Solver* pvt_solver
                 iono.beta0, iono.beta1, iono.beta2, iono.beta3);
             if (signature != d_last_beidou_iono_signature)
                 {
-                    add_ion_klobuchar_record(out, satelliteSystem.at("Beidou"), "D1D2", Rinex_Printer::compute_BDS_time(eph, rx_time),
+                    add_ion_klobuchar_record(out, satelliteSystem.at("Beidou"), "D1D2", beidou_observation_epoch(eph, bdt_tow),
                         iono.alpha0, iono.alpha1, iono.alpha2, iono.alpha3,
                         iono.beta0, iono.beta1, iono.beta2, iono.beta3);
                     d_last_beidou_iono_signature = signature;
@@ -3691,13 +3705,13 @@ void Rinex_Printer::log_rinex_nav_v4_aux_records(const Rtklib_Solver* pvt_solver
                 {
                     const boost::posix_time::ptime bds_week_start = Rinex_Printer::compute_BDS_time(eph, 0.0);
                     add_sto_record(out, satelliteSystem.at("Beidou"), "D1D2", bds_week_start,
-                        "BDUT", "UTC(NTSC)", tow, utc_model.A0_UTC, utc_model.A1_UTC, 0.0);
+                        "BDUT", "UTC(NTSC)", bdt_tow, utc_model.A0_UTC, utc_model.A1_UTC, 0.0);
                     add_sto_record(out, satelliteSystem.at("Beidou"), "D1D2", bds_week_start,
-                        "BDGP", "", tow, utc_model.A0_GPS, utc_model.A1_GPS, 0.0);
+                        "BDGP", "", bdt_tow, utc_model.A0_GPS, utc_model.A1_GPS, 0.0);
                     add_sto_record(out, satelliteSystem.at("Beidou"), "D1D2", bds_week_start,
-                        "BDGA", "", tow, utc_model.A0_GAL, utc_model.A1_GAL, 0.0);
+                        "BDGA", "", bdt_tow, utc_model.A0_GAL, utc_model.A1_GAL, 0.0);
                     add_sto_record(out, satelliteSystem.at("Beidou"), "D1D2", bds_week_start,
-                        "BDGL", "", tow, utc_model.A0_GLO, utc_model.A1_GLO, 0.0);
+                        "BDGL", "", bdt_tow, utc_model.A0_GLO, utc_model.A1_GLO, 0.0);
                     d_last_beidou_sto_signature = signature;
                     records_written = true;
                 }
@@ -3715,7 +3729,7 @@ void Rinex_Printer::log_rinex_nav_v4_aux_records(const Rtklib_Solver* pvt_solver
                 iono.alpha6, iono.alpha7, iono.alpha8, iono.alpha9);
             if (signature != d_last_bds_cnav1_iono_signature)
                 {
-                    add_ion_bdgim_record(out, satelliteSystem.at("Beidou"), Rinex_Printer::compute_BDS_time(eph, rx_time),
+                    add_ion_bdgim_record(out, satelliteSystem.at("Beidou"), beidou_observation_epoch(eph, bdt_tow),
                         iono.alpha1, iono.alpha2, iono.alpha3, iono.alpha4, iono.alpha5,
                         iono.alpha6, iono.alpha7, iono.alpha8, iono.alpha9);
                     d_last_bds_cnav1_iono_signature = signature;
@@ -3732,7 +3746,7 @@ void Rinex_Printer::log_rinex_nav_v4_aux_records(const Rtklib_Solver* pvt_solver
                     const boost::posix_time::ptime ref_epoch(boost::gregorian::date(2006, 1, 1),
                         boost::posix_time::seconds(static_cast<int64_t>(utc_model.WN_t) * 604800LL + static_cast<int64_t>(utc_model.tot)));
                     add_sto_record(out, satelliteSystem.at("Beidou"), "CNVX", ref_epoch,
-                        "BDUT", "UTC(NTSC)", tow, utc_model.A0, utc_model.A1, utc_model.A2);
+                        "BDUT", "UTC(NTSC)", bdt_tow, utc_model.A0, utc_model.A1, utc_model.A2);
                     d_last_bds_cnav1_sto_signature = signature;
                     records_written = true;
                 }
@@ -3744,7 +3758,7 @@ void Rinex_Printer::log_rinex_nav_v4_aux_records(const Rtklib_Solver* pvt_solver
 
     if (!leap_second_line.empty() && leap_second_line != d_last_leap_second_line)
         {
-            update_obs_header(obsFile, leap_second_line);
+            update_obs_header(obsFile, leap_second_line, "LEAP SECONDS");
             update_nav_header_from_info(navFile, navfilename, {NavHeaderInfo("", "LEAP SECONDS", leap_second_line)});
             d_last_leap_second_line = std::move(leap_second_line);
             records_written = true;

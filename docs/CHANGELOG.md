@@ -261,6 +261,15 @@ All notable changes to GNSS-SDR will be documented in this file.
   Galileo E6 write them with `PVT.has_csv_output_enabled=true` (default:
   `false`), in the folder set by `PVT.has_output_file_path`. Thanks to Jorge
   García Mateos for his advice and feedback on the HAS CSV output.
+- Fixed the time tags of the RINEX observation files written by BeiDou-only
+  receivers. They are labelled as BeiDou Time (BDT) but were written in GPS
+  time, 14 s ahead. The transmission times of the BeiDou ionospheric and time
+  offset records of RINEX 4.02 navigation files are now given in BDT as well.
+  Note that RTKLIB does not convert the epochs of BDT-labelled observation files
+  to GPS time. Contributed by @Doct0rLu.
+- The `TIME OF FIRST OBS` record of RINEX observation files now holds the time
+  of the first epoch written in the file, instead of the time of the first
+  position fix.
 
 ### Improvements in Maintainability:
 

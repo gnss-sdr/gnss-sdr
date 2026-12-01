@@ -416,6 +416,7 @@ private:
     uint64_t d_ntrip_snapshot_generation = 0;
     int d_last_solution_status;
 
+    const bool d_ppp_mode;  // PPP positioning mode: a solution with fixed ambiguities is a PPP one
     bool d_dump;
     const bool d_dump_mat;
     const bool d_rinex_output_enabled;

@@ -149,13 +149,15 @@ double carrier_frequency_hz(const Gnss_Synchro& observable)
 
 
 /* console tag for the RTKLIB solution status; empty for single-point and
-   no-solution so that the default output is unchanged */
-std::string solution_status_tag(int solution_status)
+   no-solution so that the default output is unchanged. In the PPP modes,
+   RTKLIB reports a solution with fixed ambiguities as SOLQ_FIX, the status
+   of the RTK ones, and a float solution as SOLQ_PPP */
+std::string solution_status_tag(int solution_status, bool ppp_mode)
 {
     switch (solution_status)
         {
         case SOLQ_FIX:
-            return " [RTK FIXED]";
+            return ppp_mode ? " [PPP FIXED]" : " [RTK FIXED]";
         case SOLQ_FLOAT:
             return " [RTK FLOAT]";
         case SOLQ_SBAS:
@@ -303,6 +305,7 @@ rtklib_pvt_gs::rtklib_pvt_gs(uint32_t nchannels,
       d_pvt_solver_errors_counter(0),
       d_last_fixed_base_status(-1),
       d_last_solution_status(SOLQ_NONE),
+      d_ppp_mode(rtk.opt.mode >= PMODE_PPP_KINEMA),
       d_dump(conf_.dump),
       d_dump_mat(conf_.dump_mat && conf_.dump),
       d_rinex_output_enabled(conf_.rinex_output_enabled),
@@ -3051,17 +3054,28 @@ void rtklib_pvt_gs::report_solution_status()
     d_last_solution_status = status;
     /* announce only transitions involving a differential, SBAS or PPP state;
        plain single-point operation keeps the classic console output */
-    if (solution_status_tag(previous_status).empty() && solution_status_tag(status).empty())
+    if (solution_status_tag(previous_status, d_ppp_mode).empty() && solution_status_tag(status, d_ppp_mode).empty())
         {
             return;
         }
+    /* in the PPP modes, SOLQ_FIX is a PPP solution with fixed ambiguities */
+    const bool previous_ppp = previous_status == SOLQ_PPP || (d_ppp_mode && previous_status == SOLQ_FIX);
     std::ostringstream report;
     switch (status)
         {
         case SOLQ_FIX:
-            report << "RTK ambiguities fixed (AR ratio " << std::fixed << std::setprecision(1)
-                   << d_user_pvt_solver->pvt_sol.ratio << ", threshold "
-                   << d_user_pvt_solver->pvt_sol.thres << ")";
+            if (d_ppp_mode)
+                {
+                    /* the PPP ambiguity resolution validates each ambiguity
+                       on its own: there is no ratio to report */
+                    report << "PPP ambiguities fixed";
+                }
+            else
+                {
+                    report << "RTK ambiguities fixed (AR ratio " << std::fixed << std::setprecision(1)
+                           << d_user_pvt_solver->pvt_sol.ratio << ", threshold "
+                           << d_user_pvt_solver->pvt_sol.thres << ")";
+                }
             break;
         case SOLQ_FLOAT:
             if (previous_status == SOLQ_FIX)
@@ -3081,7 +3095,14 @@ void rtklib_pvt_gs::report_solution_status()
             report << "SBAS-corrected solution";
             break;
         case SOLQ_PPP:
-            report << "PPP solution";
+            if (previous_status == SOLQ_FIX)
+                {
+                    report << "PPP fix lost: float solution";
+                }
+            else
+                {
+                    report << "PPP solution";
+                }
             break;
         default:
             /* fell back to single-point (or lost the solution) from a labeled state */
@@ -3089,7 +3110,7 @@ void rtklib_pvt_gs::report_solution_status()
                 {
                     report << "SBAS corrections lost: single-point solution";
                 }
-            else if (previous_status == SOLQ_PPP)
+            else if (previous_ppp)
                 {
                     report << "PPP lost: single-point solution";
                 }
@@ -3099,7 +3120,7 @@ void rtklib_pvt_gs::report_solution_status()
                 }
             break;
         }
-    const std::string& color = solution_status_tag(status).empty() ? TEXT_BOLD_YELLOW : solution_status_color(status);
+    const std::string& color = solution_status_tag(status, d_ppp_mode).empty() ? TEXT_BOLD_YELLOW : solution_status_color(status);
     std::cout << color << report.str() << TEXT_RESET << std::endl;
     LOG(INFO) << "Solution status change: " << report.str();
 }
@@ -3116,7 +3137,7 @@ void rtklib_pvt_gs::report_solution_outage()
             return;
         }
     d_last_solution_status = SOLQ_NONE;
-    if (solution_status_tag(previous_status).empty())
+    if (solution_status_tag(previous_status, d_ppp_mode).empty())
         {
             return; /* plain single-point operation keeps the classic output */
         }
@@ -3125,7 +3146,7 @@ void rtklib_pvt_gs::report_solution_outage()
         {
             report << "SBAS corrections lost: no PVT solution";
         }
-    else if (previous_status == SOLQ_PPP)
+    else if (previous_status == SOLQ_PPP || (d_ppp_mode && previous_status == SOLQ_FIX))
         {
             report << "PPP lost: no PVT solution";
         }
@@ -3848,7 +3869,7 @@ int rtklib_pvt_gs::work(int noutput_items, gr_vector_const_void_star& input_item
                                                << " [deg], Long = " << d_user_pvt_solver->get_longitude()
                                                << " [deg], Height = " << d_user_pvt_solver->get_height()
                                                << " [m], with GDOP = " << d_user_pvt_solver->get_gdop()
-                                               << solution_status_tag(d_user_pvt_solver->pvt_sol.stat);
+                                               << solution_status_tag(d_user_pvt_solver->pvt_sol.stat, d_ppp_mode);
                                             std::cout << ss.str() << std::endl;
                                             d_end = std::chrono::system_clock::now();
                                             std::chrono::duration<double> elapsed_seconds = d_end - d_start;
@@ -3951,7 +3972,7 @@ int rtklib_pvt_gs::work(int noutput_items, gr_vector_const_void_star& input_item
                             auto* facet = new boost::posix_time::time_facet("%Y-%b-%d %H:%M:%S.%f %z");
                             std::cout.imbue(std::locale(std::cout.getloc(), facet));
                             const int solq = d_user_pvt_solver->pvt_sol.stat;
-                            const std::string solq_tag = solution_status_tag(solq);
+                            const std::string solq_tag = solution_status_tag(solq, d_ppp_mode);
                             const std::string solq_txt = solq_tag.empty() ? "" : solution_status_color(solq) + solq_tag;
                             std::cout
                                 << TEXT_BOLD_GREEN

@@ -3980,7 +3980,10 @@ bool Rtklib_Solver::get_PVT(const std::map<int, Gnss_Synchro> &gnss_observables_
                     rx_position_and_time[1] = pvt_sol.rr[1];  // [m]
                     rx_position_and_time[2] = pvt_sol.rr[2];  // [m]
 
-                    const bool is_ppp_solution = d_rtk.opt.mode >= PMODE_PPP_KINEMA && pvt_sol.stat == SOLQ_PPP;
+                    // The PPP filter reports its solution as SOLQ_PPP, or as SOLQ_FIX
+                    // if it fixed the ambiguities
+                    const bool is_ppp_solution = d_rtk.opt.mode >= PMODE_PPP_KINEMA &&
+                                                 (pvt_sol.stat == SOLQ_PPP || pvt_sol.stat == SOLQ_FIX);
                     // Receiver clock offset with respect to the GPS clock state, if
                     // the reference time system uses it and the solution has
                     // satellites on it. Otherwise, add the Galileo-GPS offset: without
@@ -3999,14 +4002,14 @@ bool Rtklib_Solver::get_PVT(const std::map<int, Gnss_Synchro> &gnss_observables_
                         }
                     this->set_rx_pos({rx_position_and_time[0], rx_position_and_time[1], rx_position_and_time[2]});  // save ECEF position for the next iteration
 
-                    /* RTKLIB stamps SOLQ_PPP whenever the PPP filter runs, even on
+                    /* RTKLIB stamps SOLQ_PPP (or SOLQ_FIX) whenever the PPP filter runs, even on
                        broadcast orbits and clocks; only claim PPP on precise orbits
                        and clocks: loaded products, or HAS corrections for every
                        satellite in the solution. Demoting here - after the PPP
                        dtr-unit handling above, which must follow the filter's
                        internal state - keeps the console, Monitor, dump and NMEA
                        outputs consistent with each other */
-                    if (pvt_sol.stat == SOLQ_PPP &&
+                    if (is_ppp_solution &&
                         !uses_precise_orbits_and_clocks(has_precise_ephemeris(), solution_sats, d_has_corrected_satellites_used))
                         {
                             pvt_sol.stat = SOLQ_SINGLE;

@@ -1209,7 +1209,16 @@ void pcps_acquisition::acquisition_core(uint64_t sample_count)
 void pcps_acquisition::acquisition_worker(uint64_t sample_count)
 {
     acquisition_core(sample_count);
-    dispatch_deterministic_events();
+    if (d_det.enabled())
+        {
+            // GNSS-SDR.deterministic=true: release the progress here, once the
+            // result is out. The stream is held back until then, so if
+            // general_work() has already consumed all the samples up to the
+            // horizon, it does not run again to do it.
+            dispatch_deterministic_events();
+            gr::thread::scoped_lock lock(d_setlock);
+            d_det.publish(d_sample_count, d_active, d_channel);
+        }
 }
 
 

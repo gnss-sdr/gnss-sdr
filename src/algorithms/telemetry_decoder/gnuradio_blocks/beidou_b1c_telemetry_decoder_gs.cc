@@ -194,8 +194,6 @@ beidou_b1c_telemetry_decoder_gs::beidou_b1c_telemetry_decoder_gs(
         {
             d_Tlm_CRC_Stats = nullptr;
         }
-    configure_dump_file(d_channel, d_dump, d_dump_filename, d_dump_file);
-    configure_crc_stats_channel(d_channel, d_dump_crc_stats, d_Tlm_CRC_Stats);
 }
 
 

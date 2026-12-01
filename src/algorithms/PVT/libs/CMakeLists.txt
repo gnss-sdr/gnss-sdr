@@ -28,6 +28,7 @@ set(PVT_LIB_SOURCES
     sbas_rtklib_corrections.cc
     monitor_pvt_udp_sink.cc
     monitor_ephemeris_udp_sink.cc
+    has_csv_printer.cc
     has_simple_printer.cc
     geohash.cc
     pvt_kf.cc
@@ -58,6 +59,7 @@ set(PVT_LIB_HEADERS
     serdes_galileo_eph.h
     serdes_gps_eph.h
     monitor_ephemeris_udp_sink.h
+    has_csv_printer.h
     has_simple_printer.h
     geohash.h
     pvt_kf.h

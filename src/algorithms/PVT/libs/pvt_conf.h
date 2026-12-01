@@ -111,6 +111,7 @@ public:
     bool kml_output_enabled = true;
     bool xml_output_enabled = true;
     bool rtcm_output_file_enabled = true;
+    bool has_csv_output_enabled = false;
     bool monitor_enabled = false;
     bool monitor_ephemeris_enabled = false;
     bool protobuf_enabled = true;

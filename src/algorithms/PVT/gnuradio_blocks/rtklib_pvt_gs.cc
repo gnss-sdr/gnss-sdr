@@ -57,6 +57,7 @@
 #include "gps_iono.h"
 #include "gps_utc_model.h"
 #include "gpx_printer.h"
+#include "has_csv_printer.h"
 #include "has_simple_printer.h"
 #include "kml_printer.h"
 #include "monitor_ephemeris_udp_sink.h"
@@ -620,6 +621,12 @@ rtklib_pvt_gs::rtklib_pvt_gs(uint32_t nchannels,
     else
         {
             d_has_simple_printer = nullptr;
+        }
+
+    // Initialize HAS CSV printer
+    if (signal_enabled_flags.check_any_enabled(GAL_E6) && conf_.has_csv_output_enabled)
+        {
+            d_has_csv_printer = std::make_unique<Has_Csv_Printer>(conf_.has_output_file_path);
         }
 
     // Initialize AN printer
@@ -2269,6 +2276,10 @@ void rtklib_pvt_gs::msg_handler_has_data(const pmt::pmt_t& msg)
                     if (d_has_simple_printer)
                         {
                             d_has_simple_printer->print_message(has_data.get());
+                        }
+                    if (d_has_csv_printer)
+                        {
+                            d_has_csv_printer->print_message(has_data.get());
                         }
                     if (d_rtcm_printer && has_valid_gst)
                         {

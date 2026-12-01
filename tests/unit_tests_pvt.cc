@@ -29,6 +29,7 @@
 #include "unit-tests/signal-processing-blocks/pvt/galileo_nav_fallback_test.cc"
 #include "unit-tests/signal-processing-blocks/pvt/geohash_test.cc"
 #include "unit-tests/signal-processing-blocks/pvt/gps_tgd_isc_test.cc"
+#include "unit-tests/signal-processing-blocks/pvt/has_csv_printer_test.cc"
 #include "unit-tests/signal-processing-blocks/pvt/nmea_printer_test.cc"
 #include "unit-tests/signal-processing-blocks/pvt/ntrip_rtcm_client_test.cc"
 #include "unit-tests/signal-processing-blocks/pvt/rinex_printer_test.cc"

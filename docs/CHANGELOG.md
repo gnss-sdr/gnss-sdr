@@ -256,6 +256,11 @@ All notable changes to GNSS-SDR will be documented in this file.
   (`PVT.rinex_version=2`), which since v0.0.21 were written with the RINEX 3
   record identifier and a four-digit year. Epochs with more than 12 satellites
   now use continuation lines.
+- Added the output of Galileo HAS corrections in CSV files, in the format of the
+  [Galileo HAS Parser](https://github.com/borioda/HAS-decoding). Receivers with
+  Galileo E6 write them with `PVT.has_csv_output_enabled=true` (default:
+  `false`), in the folder set by `PVT.has_output_file_path`. Thanks to Jorge
+  García Mateos for his advice and feedback on the HAS CSV output.
 
 ### Improvements in Maintainability:
 

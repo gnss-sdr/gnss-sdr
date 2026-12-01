@@ -79,6 +79,7 @@ class Pvt_Conf;
 class Rinex_Printer;
 class Rtcm_Printer;
 class An_Packet_Printer;
+class Has_Csv_Printer;
 class Has_Simple_Printer;
 class Rtklib_Solver;
 class rtklib_pvt_gs;
@@ -316,6 +317,7 @@ private:
     std::unique_ptr<Rtcm_Printer> d_rtcm_printer;
     std::unique_ptr<Monitor_Pvt_Udp_Sink> d_udp_sink_ptr;
     std::unique_ptr<Monitor_Ephemeris_Udp_Sink> d_eph_udp_sink_ptr;
+    std::unique_ptr<Has_Csv_Printer> d_has_csv_printer;
     std::unique_ptr<Has_Simple_Printer> d_has_simple_printer;
     std::unique_ptr<An_Packet_Printer> d_an_printer;
 

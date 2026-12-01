@@ -26,10 +26,12 @@
 #include "signal_enabled_flags.h"
 #include <gtest/gtest.h>
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <fstream>
 #include <memory>
+#include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -1295,6 +1297,179 @@ TEST_F(RinexPrinterTest, GalileoObsHeaderUsesContinuationLines)
     EXPECT_NE(std::string::npos, observation_type_lines[2].find(" C6C"));
     EXPECT_EQ("      ", observation_type_lines[1].substr(0, 6));
     EXPECT_NE(std::string::npos, observation_type_lines[2].find(" D6B S6B"));
+}
+
+
+namespace
+{
+using CivilEpoch = std::array<double, 6>;
+
+CivilEpoch read_civil_epoch(const std::string& text)
+{
+    CivilEpoch epoch{};
+    std::istringstream input(text);
+    for (auto& field : epoch)
+        {
+            input >> field;
+        }
+    EXPECT_FALSE(input.fail()) << text;
+    return epoch;
+}
+
+std::vector<CivilEpoch> read_observation_epochs(const std::string& path)
+{
+    std::ifstream input(path);
+    std::vector<CivilEpoch> epochs;
+    std::string line;
+    while (std::getline(input, line))
+        {
+            if (line.compare(0, 2, "> ") == 0)
+                {
+                    epochs.push_back(read_civil_epoch(line.substr(2)));
+                }
+        }
+    return epochs;
+}
+}  // namespace
+
+
+TEST_F(RinexPrinterTest, ObservationBeidouFirstWrittenEpochAndNavigationToc)
+{
+    for (const auto signal : {BDS_B1, BDS_B1C, BDS_B2A})
+        {
+            SCOPED_TRACE(signal);
+            Pvt_Conf conf;
+            Rtklib_Solver solver(rtk, conf, "filename", signal, false, false);
+            auto fill = [](Gnss_Ephemeris& eph) {
+                eph.PRN = 23;
+                eph.WN = 832;
+                eph.tow = 270342;
+                eph.toe = eph.toc = 270000;
+            };
+            if (signal == BDS_B1)
+                {
+                    fill(solver.beidou_dnav_ephemeris_map[23]);
+                }
+            else if (signal == BDS_B1C)
+                {
+                    fill(solver.beidou_cnav1_ephemeris_map[23]);
+                }
+            else
+                {
+                    fill(solver.beidou_cnav2_ephemeris_map[23]);
+                }
+            auto printer = make_rinex_printer(signal, 4);
+            Gnss_Synchro obs{};
+            obs.System = 'C';
+            obs.PRN = 23;
+            obs.tracking_component = Gnss_Synchro::TrackingComponent::Pilot;
+            obs.Flag_valid_pseudorange = true;
+            std::memcpy(obs.Signal, signal == BDS_B1 ? "B1" : (signal == BDS_B1C ? "1D" : "5D"), 3);
+            std::map<int, Gnss_Synchro> observations{{0, obs}};
+            printer->print_rinex_annotation(&solver, observations, 270374.04, false);
+            printer->print_rinex_annotation(&solver, observations, 270375.00, true);
+            printer->print_rinex_annotation(&solver, observations, 270375.12, false);
+            printer->print_rinex_annotation(&solver, observations, 270376.125, true);
+            const auto obs_path = printer->get_obsfilename();
+            const auto nav_path = printer->get_navfilename().front();
+            printer.reset();
+            const std::vector<CivilEpoch> expected{{2021, 12, 15, 3, 6, 1}, {2021, 12, 15, 3, 6, 2.125}};
+            const auto header = find_rinex_header_line(obs_path, "TIME OF FIRST OBS");
+            ASSERT_GE(header.size(), 51U);
+            EXPECT_EQ("BDT", header.substr(48, 3));
+            EXPECT_EQ(expected.front(), read_civil_epoch(header));
+            EXPECT_EQ(expected, read_observation_epochs(obs_path));
+            EXPECT_FALSE(find_line_starting_with(obs_path, "C23").empty());
+            EXPECT_FALSE(find_line_starting_with(nav_path, "C23 2021 12 15 03 00 00").empty());
+        }
+}
+
+
+TEST_F(RinexPrinterTest, ObservationBeidouAdjacentBroadcastWeeksAndMidnight)
+{
+    Pvt_Conf conf;
+    Rtklib_Solver solver(rtk, conf, "filename", BDS_B1C, false, false);
+    auto& eph = solver.beidou_cnav1_ephemeris_map[23];
+    eph.PRN = 23;
+    eph.WN = 832;
+    eph.tow = 604782;
+    auto printer = make_rinex_printer(BDS_B1C, 4);
+    // GPST has rolled over while the BDT broadcast and observation are still Saturday.
+    printer->print_rinex_annotation(&solver, {}, 0.25, true);
+    printer->print_rinex_annotation(&solver, {}, 13.875, true);
+    printer->print_rinex_annotation(&solver, {}, 14.125, true);
+    // The new broadcast arrives; an observation from the preceding week can still be buffered.
+    ++eph.WN;
+    eph.tow = 0;
+    printer->print_rinex_annotation(&solver, {}, 13.75, true);
+    printer->print_rinex_annotation(&solver, {}, 86413.875, true);
+    printer->print_rinex_annotation(&solver, {}, 86414.125, true);
+    const auto path = printer->get_obsfilename();
+    printer.reset();
+    const std::vector<CivilEpoch> expected{{2021, 12, 18, 23, 59, 46.25}, {2021, 12, 18, 23, 59, 59.875},
+        {2021, 12, 19, 0, 0, 0.125}, {2021, 12, 18, 23, 59, 59.75},
+        {2021, 12, 19, 23, 59, 59.875}, {2021, 12, 20, 0, 0, 0.125}};
+    EXPECT_EQ(expected.front(), read_civil_epoch(find_rinex_header_line(path, "TIME OF FIRST OBS")));
+    EXPECT_EQ(expected, read_observation_epochs(path));
+}
+
+
+TEST_F(RinexPrinterTest, ObservationMixedGpsBeidouKeepsGpsScale)
+{
+    const auto signals = GPS_1C | BDS_B1C;
+    Pvt_Conf conf;
+    Rtklib_Solver solver(rtk, conf, "filename", signals, false, false);
+    solver.gps_ephemeris_map[1].PRN = 1;
+    solver.gps_ephemeris_map[1].WN = 2188;
+    solver.beidou_cnav1_ephemeris_map[23].PRN = 23;
+    solver.beidou_cnav1_ephemeris_map[23].WN = 832;
+    solver.beidou_cnav1_ephemeris_map[23].tow = 270342;
+    std::map<int, Gnss_Synchro> obs;
+    obs[0].System = 'G';
+    obs[0].PRN = 1;
+    std::memcpy(obs[0].Signal, "1C", 3);
+    obs[0].Flag_valid_pseudorange = true;
+    obs[1].System = 'C';
+    obs[1].PRN = 23;
+    obs[1].tracking_component = Gnss_Synchro::TrackingComponent::Pilot;
+    std::memcpy(obs[1].Signal, "1D", 3);
+    obs[1].Flag_valid_pseudorange = true;
+    auto printer = make_rinex_printer(signals, 4);
+    printer->print_rinex_annotation(&solver, obs, 270374.04, false);
+    printer->print_rinex_annotation(&solver, obs, 270375.125, true);
+    const auto path = printer->get_obsfilename();
+    printer.reset();
+    const auto header = find_rinex_header_line(path, "TIME OF FIRST OBS");
+    ASSERT_GE(header.size(), 51U);
+    EXPECT_EQ("GPS", header.substr(48, 3));
+    const CivilEpoch expected{2021, 12, 15, 3, 6, 15.125};
+    EXPECT_EQ(expected, read_civil_epoch(header));
+    EXPECT_EQ(std::vector<CivilEpoch>{expected}, read_observation_epochs(path));
+    EXPECT_FALSE(find_line_starting_with(path, "G01").empty());
+    EXPECT_FALSE(find_line_starting_with(path, "C23").empty());
+}
+
+
+TEST_F(RinexPrinterTest, ObservationNoEpochKeepsNavigationAndNoFictitiousTime)
+{
+    Pvt_Conf conf;
+    Rtklib_Solver solver(rtk, conf, "filename", BDS_B1C, false, false);
+    auto& eph = solver.beidou_cnav1_ephemeris_map[23];
+    eph.PRN = 23;
+    eph.WN = 832;
+    eph.tow = 270342;
+    eph.toc = 270000;
+    auto printer = make_rinex_printer(BDS_B1C, 4);
+    printer->print_rinex_annotation(&solver, {}, 270374.04, false);
+    const auto obs_path = printer->get_obsfilename();
+    const auto nav_path = printer->get_navfilename().front();
+    printer.reset();
+    ASSERT_FALSE(find_rinex_header_line(obs_path, "SYS / # / OBS TYPES").empty());
+    const auto header = find_rinex_header_line(obs_path, "TIME OF FIRST OBS");
+    ASSERT_GE(header.size(), 51U);
+    EXPECT_EQ(std::string(43, ' '), header.substr(0, 43));
+    EXPECT_TRUE(read_observation_epochs(obs_path).empty());
+    EXPECT_FALSE(find_line_starting_with(nav_path, "C23 2021 12 15 03 00 00").empty());
 }
 
 

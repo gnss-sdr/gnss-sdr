@@ -302,7 +302,7 @@ private:
         int& minute,
         int& second) const;
 
-    void update_obs_header(std::fstream& out, const std::string& leap_second_line) const;
+    void update_obs_header(std::fstream& out, const std::string& record, const std::string& label = "LEAP SECONDS") const;
 
     void add_measured_components(const std::map<int, Gnss_Synchro>& gnss_observables_map);
 
@@ -354,6 +354,7 @@ private:
     bool d_rinex_header_beidou_iono_updated;
     bool d_rinex_header_beidou_time_updated;
     bool d_rinex_header_written;
+    bool d_first_obs_time_pending{false};
 };
 
 

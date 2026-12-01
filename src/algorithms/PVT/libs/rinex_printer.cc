@@ -494,6 +494,14 @@ int32_t reference_week_offset(double reference_tow_s, double transmission_tow_s)
 }
 
 
+boost::posix_time::ptime beidou_observation_epoch(const Gnss_Ephemeris& eph, double bdt_tow)
+{
+    // The available broadcast can belong to the adjacent BDT week.
+    const int32_t week = eph.WN + reference_week_offset(bdt_tow, eph.tow);
+    return boost::posix_time::from_time_t(bdt2time(week, std::floor(bdt_tow)).time);
+}
+
+
 Constellation_Observables_Map get_constellation_observables_map(
     const Observation_Schema& schema,
     const std::map<int32_t, Gnss_Synchro>& observables,
@@ -2344,26 +2352,24 @@ void add_obs_signal_strength(std::fstream& out)
 }
 
 
-void add_obs_time_first_obs(std::fstream& out, const std::string& time_system_id, const boost::posix_time::ptime& system_time, double seconds)
+std::string get_time_of_first_obs_line(const std::string& time_system_id, const boost::posix_time::ptime& system_time, double seconds)
 {
-    const std::string timestring = boost::posix_time::to_iso_string(system_time);
-    const std::string year(timestring, 0, 4);
-    const std::string month(timestring, 4, 2);
-    const std::string day(timestring, 6, 2);
-    const std::string hour(timestring, 9, 2);
-    const std::string minutes(timestring, 11, 2);
-    std::string line;
-    line += rightJustify(year, 6);
-    line += rightJustify(month, 6);
-    line += rightJustify(day, 6);
-    line += rightJustify(hour, 6);
-    line += rightJustify(minutes, 6);
-    line += rightJustify(asString(seconds, 7), 13);
+    std::string line(43, ' ');
+    if (!system_time.is_not_a_date_time())
+        {
+            const std::string time = boost::posix_time::to_iso_string(system_time);
+            line = rightJustify(time.substr(0, 4), 6);
+            line += rightJustify(time.substr(4, 2), 6);
+            line += rightJustify(time.substr(6, 2), 6);
+            line += rightJustify(time.substr(9, 2), 6);
+            line += rightJustify(time.substr(11, 2), 6);
+            line += rightJustify(asString(seconds, 7), 13);
+        }
     line += rightJustify(time_system_id, 8);
     line += std::string(9, ' ');
     line += leftJustify("TIME OF FIRST OBS", 20);
     lengthCheck(line);
-    out << line << '\n';
+    return line;
 }
 
 
@@ -3007,19 +3013,25 @@ void Rinex_Printer::print_rinex_annotation(const Rtklib_Solver* pvt_solver,
         }
     else if (d_flags.has_beidou)
         {
+            // Observables carry GPST seconds of week; broadcast WN/tow are in BDT.
+            double bdt_tow = std::fmod(rx_time - BEIDOU_DNAV_BDT2GPST_LEAP_SEC_OFFSET, BEIDOU_DNAV_SECONDS_PER_WEEK);
+            if (bdt_tow < 0.0)
+                {
+                    bdt_tow += BEIDOU_DNAV_SECONDS_PER_WEEK;
+                }
             if (has_beidou_cnav1_eph)
                 {
-                    system_time = Rinex_Printer::compute_BDS_time(beidou_cnav1_ephemeris_iter->second, rx_time);
+                    system_time = beidou_observation_epoch(beidou_cnav1_ephemeris_iter->second, bdt_tow);
                 }
             else if (has_beidou_cnav2_eph)
                 {
-                    system_time = Rinex_Printer::compute_BDS_time(beidou_cnav2_ephemeris_iter->second, rx_time);
+                    system_time = beidou_observation_epoch(beidou_cnav2_ephemeris_iter->second, bdt_tow);
                 }
             else
                 {
-                    system_time = Rinex_Printer::compute_BDS_time(beidou_dnav_ephemeris_iter->second, rx_time);
+                    system_time = beidou_observation_epoch(beidou_dnav_ephemeris_iter->second, bdt_tow);
                 }
-            seconds = fmod(rx_time, 60);
+            seconds = std::fmod(bdt_tow, 60.0);
             system_time_str = "BDT";
         }
     else if (d_flags.has_qzss)
@@ -3183,7 +3195,8 @@ void Rinex_Printer::print_rinex_annotation(const Rtklib_Solver* pvt_solver,
                 }
 
             add_measured_components(gnss_observables_map);
-            rinex_obs_header(obsFile, system_time_str, system_time, seconds, receiver_clock_offset_applied);
+            d_first_obs_time_pending = !flag_write_RINEX_obs_output;
+            rinex_obs_header(obsFile, system_time_str, d_first_obs_time_pending ? boost::posix_time::ptime() : system_time, seconds, receiver_clock_offset_applied);
             rinex_nav_header(navFile, iono_lines, time_corr_lines, leap_second_line);
 
             if (has_gps_lnav_eph)
@@ -3233,6 +3246,11 @@ void Rinex_Printer::print_rinex_annotation(const Rtklib_Solver* pvt_solver,
 
     if (d_rinex_header_written && flag_write_RINEX_obs_output)  // The header is already written, we can now log the navigation message data
         {
+            if (d_first_obs_time_pending)
+                {
+                    update_obs_header(obsFile, get_time_of_first_obs_line(system_time_str, system_time, seconds), "TIME OF FIRST OBS");
+                    d_first_obs_time_pending = false;
+                }
             const auto schema = get_observation_schema(d_flags, d_version, d_data_component_signals, d_pilot_component_signals);
             const auto constel_observables = get_constellation_observables_map(schema, gnss_observables_map, d_version, d_undeclared_codes_reported);
             add_obs_epoch_record(obsFile, system_time, seconds, d_version, constel_observables, receiver_clock_offset_s);
@@ -4634,7 +4652,7 @@ void Rinex_Printer::rinex_obs_header(std::fstream& out,
         }
 
     // -------- TIME OF FIRST OBS
-    add_obs_time_first_obs(out, time_constellation, system_time, seconds);
+    out << get_time_of_first_obs_line(time_constellation, system_time, seconds) << '\n';
 
     // -------- RCV CLOCK OFFS APPL
     // Required if the epoch records report the receiver clock offset
@@ -4687,28 +4705,28 @@ void Rinex_Printer::rinex_obs_header(std::fstream& out,
 }
 
 
-void Rinex_Printer::update_obs_header(std::fstream& out, const std::string& leap_second_line) const
+void Rinex_Printer::update_obs_header(std::fstream& out, const std::string& record, const std::string& label) const
 {
     out.flush();
     out.clear();
     out.seekg(0);
 
     std::vector<std::string> data;
-    bool leap_line_updated = false;
+    bool record_updated = false;
     std::string line_str;
 
     while (std::getline(out, line_str))
         {
-            if (!leap_line_updated && line_str.find("LEAP SECONDS", 59) != std::string::npos)
+            if (!record_updated && line_str.find(label, 59) != std::string::npos)
                 {
-                    data.push_back(leap_second_line);
-                    leap_line_updated = true;
+                    data.push_back(record);
+                    record_updated = true;
                     continue;
                 }
-            if (!leap_line_updated && line_str.find("END OF HEADER", 59) != std::string::npos)
+            if (!record_updated && line_str.find("END OF HEADER", 59) != std::string::npos)
                 {
-                    data.push_back(leap_second_line);
-                    leap_line_updated = true;
+                    data.push_back(record);
+                    record_updated = true;
                 }
             data.push_back(line_str);
         }

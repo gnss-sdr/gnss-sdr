@@ -32,9 +32,9 @@ class Galileo_HAS_data;
 /*!
  * \brief Prints the corrections of Galileo HAS Message Type 1 in four CSV
  * files, with the columns of the ones written by the Galileo HAS Parser
- * (GHASP, https://github.com/borioda/HAS-decoding) except for the gnssIOD
- * column of the biases files (see below), so that the tools reading the
- * columns of one by their name can read the files of the other:
+ * (GHASP, https://github.com/borioda/HAS-decoding) plus a maskID column, and
+ * except for the gnssIOD column of the biases files (see below), so that the
+ * tools reading the columns of GHASP files by their name can read these ones:
  *
  * - <base>_has_orb.csv: orbit corrections, one row per satellite.
  * - <base>_has_clk.csv: clock full-set and subset corrections, one row per
@@ -43,11 +43,12 @@ class Galileo_HAS_data;
  * - <base>_has_cp.csv: phase biases, one row per satellite and signal.
  *
  * The rows of the orbit and clock corrections files start with the columns
- * ToW,WN,ToH,IOD,gnssIOD,validity,gnssID,PRN:
+ * ToW,WN,ToH,IOD,maskID,gnssIOD,validity,gnssID,PRN:
  * - ToW: time of week [s] at which the message was received.
  * - WN: GPS week number (the Galileo week plus 1024).
  * - ToH: Time of Hour [s] of the MT1 header.
  * - IOD: IOD Set ID of the MT1 header.
+ * - maskID: Mask ID of the MT1 header. GHASP files do not have this column.
  * - gnssIOD: Reference IOD of the satellite (IODnav for Galileo, IODE for GPS).
  * - validity: validity interval [s] of the corrections block.
  * - gnssID: GNSS ID (0: GPS, 2: Galileo).
@@ -55,9 +56,9 @@ class Galileo_HAS_data;
  * Unknown values are written as -1.
  *
  * The rows of the code and phase biases files start with the same columns
- * but gnssIOD, that is, ToW,WN,ToH,IOD,validity,gnssID,PRN. The biases do not
- * refer to an issue of broadcast navigation data: the Code Biases and Phase
- * Biases blocks carry no Reference IOD, and the code biases replace the
+ * but gnssIOD, that is, ToW,WN,ToH,IOD,maskID,validity,gnssID,PRN. The biases
+ * do not refer to an issue of broadcast navigation data: the Code Biases and
+ * Phase Biases blocks carry no Reference IOD, and the code biases replace the
  * broadcast group delays (HAS SIS ICD 1.0 Section 7.4). GHASP writes there
  * the Reference IOD of the last decoded orbit corrections.
  *

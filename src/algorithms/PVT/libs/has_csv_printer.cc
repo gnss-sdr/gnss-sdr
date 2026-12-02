@@ -59,8 +59,8 @@ constexpr int BIAS_DECIMALS = 2;            // 0.02 m and 0.01 cycles
 
 // First columns of the rows. The code and phase biases do not refer to an issue
 // of broadcast navigation data, so their files have no gnssIOD column.
-const std::string ORBIT_CLOCK_HEADER("ToW,WN,ToH,IOD,gnssIOD,validity,gnssID,PRN");
-const std::string BIAS_HEADER("ToW,WN,ToH,IOD,validity,gnssID,PRN");
+const std::string ORBIT_CLOCK_HEADER("ToW,WN,ToH,IOD,maskID,gnssIOD,validity,gnssID,PRN");
+const std::string BIAS_HEADER("ToW,WN,ToH,IOD,maskID,validity,gnssID,PRN");
 
 
 std::string to_fixed(double value, int decimals)
@@ -206,7 +206,7 @@ std::string orbit_value(int16_t raw, int16_t unavailable_raw, float scale_factor
 }
 
 
-// ToW,WN,ToH,IOD columns
+// ToW,WN,ToH,IOD,maskID columns
 std::string message_columns(const Galileo_HAS_data& has_data)
 {
     const int64_t tow = (has_data.tow < GALILEO_HAS_SECONDS_PER_WEEK) ? static_cast<int64_t>(has_data.tow) : -1;
@@ -215,7 +215,8 @@ std::string message_columns(const Galileo_HAS_data& has_data)
     return std::to_string(tow) + ',' +
            std::to_string(week) + ',' +
            std::to_string(has_data.header.toh) + ',' +
-           std::to_string(has_data.header.iod_set_id);
+           std::to_string(has_data.header.iod_set_id) + ',' +
+           std::to_string(has_data.header.mask_id);
 }
 
 
@@ -231,8 +232,8 @@ std::string satellite_columns(const Galileo_HAS_data& has_data, uint8_t validity
 }
 
 
-// ToW,WN,ToH,IOD,gnssIOD,validity,gnssID,PRN columns of the orbit and clock
-// corrections files
+// ToW,WN,ToH,IOD,maskID,gnssIOD,validity,gnssID,PRN columns of the orbit and
+// clock corrections files
 std::string row_prefix(const Galileo_HAS_data& has_data, uint8_t validity_index, uint8_t gnss_id, int prn, int gnss_iod)
 {
     return message_columns(has_data) + ',' +
@@ -241,7 +242,8 @@ std::string row_prefix(const Galileo_HAS_data& has_data, uint8_t validity_index,
 }
 
 
-// ToW,WN,ToH,IOD,validity,gnssID,PRN columns of the code and phase biases files
+// ToW,WN,ToH,IOD,maskID,validity,gnssID,PRN columns of the code and phase
+// biases files
 std::string bias_row_prefix(const Galileo_HAS_data& has_data, uint8_t validity_index, uint8_t gnss_id, int prn)
 {
     return message_columns(has_data) + ',' +

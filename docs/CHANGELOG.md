@@ -257,9 +257,10 @@ All notable changes to GNSS-SDR will be documented in this file.
   record identifier and a four-digit year. Epochs with more than 12 satellites
   now use continuation lines.
 - Added the output of Galileo HAS corrections in CSV files, in the format of the
-  [Galileo HAS Parser](https://github.com/borioda/HAS-decoding), except that the
-  code and phase biases files have no `gnssIOD` column, since the biases do not
-  refer to an issue of broadcast navigation data. Receivers with Galileo E6
+  [Galileo HAS Parser](https://github.com/borioda/HAS-decoding), except that all
+  the files have a `maskID` column with the Mask ID of the message, and the code
+  and phase biases files have no `gnssIOD` column, since the biases do not refer
+  to an issue of broadcast navigation data. Receivers with Galileo E6
   write them with `PVT.has_csv_output_enabled=true` (default: `false`), in the
   folder set by `PVT.has_output_file_path`. Thanks to Jorge García Mateos for
   his advice and feedback on the HAS CSV output.

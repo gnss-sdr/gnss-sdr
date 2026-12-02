@@ -180,12 +180,12 @@ TEST_F(HasCsvPrinterTest, OrbitCorrections)
     const Galileo_HAS_data has_data = make_message();
     ASSERT_TRUE(printer->print_message(&has_data));
     EXPECT_EQ(read_file(printer->get_orbit_filename()),
-        "ToW,WN,ToH,IOD,gnssIOD,validity,gnssID,PRN,delta_radial,delta_in_track,delta_cross_track\n"
-        "346205,2404,600,3,45,300,0,3,0.2500,-0.400,0.160\n"
-        "346205,2404,600,3,46,300,0,7,nan,0.080,0.024\n"
-        "346205,2404,600,3,47,300,0,12,-0.5000,0.200,-0.056\n"
-        "346205,2404,600,3,300,300,2,5,0.1000,-0.096,0.240\n"
-        "346205,2404,600,3,301,300,2,11,0.2000,nan,-0.016\n");
+        "ToW,WN,ToH,IOD,maskID,gnssIOD,validity,gnssID,PRN,delta_radial,delta_in_track,delta_cross_track\n"
+        "346205,2404,600,3,1,45,300,0,3,0.2500,-0.400,0.160\n"
+        "346205,2404,600,3,1,46,300,0,7,nan,0.080,0.024\n"
+        "346205,2404,600,3,1,47,300,0,12,-0.5000,0.200,-0.056\n"
+        "346205,2404,600,3,1,300,300,2,5,0.1000,-0.096,0.240\n"
+        "346205,2404,600,3,1,301,300,2,11,0.2000,nan,-0.016\n");
 }
 
 
@@ -197,15 +197,15 @@ TEST_F(HasCsvPrinterTest, ClockFullsetAndSubsetCorrections)
     ASSERT_TRUE(printer->print_message(&has_data));
     ASSERT_TRUE(printer->print_message(&has_data_subset));
     EXPECT_EQ(read_file(printer->get_clock_filename()),
-        "ToW,WN,ToH,IOD,gnssIOD,validity,gnssID,PRN,multiplier,delta_clock_c0,status\n"
-        "346205,2404,600,3,45,60,0,3,2,-5.1200,0\n"
-        "346205,2404,600,3,46,60,0,7,2,1.0000,0\n"
-        "346205,2404,600,3,47,60,0,12,2,0.0000,2\n"
-        "346205,2404,600,3,300,60,2,5,1,-0.1000,0\n"
-        "346205,2404,600,3,301,60,2,11,1,0.0000,1\n"
-        "346215,2404,610,3,45,15,0,3,1,0.0200,0\n"
-        "346215,2404,610,3,47,15,0,12,1,0.0000,1\n"
-        "346215,2404,610,3,301,15,2,11,3,-0.0300,0\n");
+        "ToW,WN,ToH,IOD,maskID,gnssIOD,validity,gnssID,PRN,multiplier,delta_clock_c0,status\n"
+        "346205,2404,600,3,1,45,60,0,3,2,-5.1200,0\n"
+        "346205,2404,600,3,1,46,60,0,7,2,1.0000,0\n"
+        "346205,2404,600,3,1,47,60,0,12,2,0.0000,2\n"
+        "346205,2404,600,3,1,300,60,2,5,1,-0.1000,0\n"
+        "346205,2404,600,3,1,301,60,2,11,1,0.0000,1\n"
+        "346215,2404,610,3,1,45,15,0,3,1,0.0200,0\n"
+        "346215,2404,610,3,1,47,15,0,12,1,0.0000,1\n"
+        "346215,2404,610,3,1,301,15,2,11,3,-0.0300,0\n");
 }
 
 
@@ -215,17 +215,17 @@ TEST_F(HasCsvPrinterTest, CodeBiases)
     const Galileo_HAS_data has_data = make_message();
     ASSERT_TRUE(printer->print_message(&has_data));
     EXPECT_EQ(read_file(printer->get_code_bias_filename()),
-        "ToW,WN,ToH,IOD,validity,gnssID,PRN,signal,code_bias,av_flag\n"
-        "346205,2404,600,3,600,0,3,0,0.20,1\n"
-        "346205,2404,600,3,600,0,3,11,-0.10,1\n"
-        "346205,2404,600,3,600,0,7,0,0.00,0\n"
-        "346205,2404,600,3,600,0,7,11,0.14,1\n"
-        "346205,2404,600,3,600,0,12,0,0.00,1\n"
-        "346205,2404,600,3,600,0,12,11,0.02,1\n"
-        "346205,2404,600,3,600,2,5,1,-0.30,1\n"
-        "346205,2404,600,3,600,2,5,4,0.44,1\n"
-        "346205,2404,600,3,600,2,11,4,0.60,1\n"
-        "346205,2404,600,3,600,2,11,7,0.00,0\n");
+        "ToW,WN,ToH,IOD,maskID,validity,gnssID,PRN,signal,code_bias,av_flag\n"
+        "346205,2404,600,3,1,600,0,3,0,0.20,1\n"
+        "346205,2404,600,3,1,600,0,3,11,-0.10,1\n"
+        "346205,2404,600,3,1,600,0,7,0,0.00,0\n"
+        "346205,2404,600,3,1,600,0,7,11,0.14,1\n"
+        "346205,2404,600,3,1,600,0,12,0,0.00,1\n"
+        "346205,2404,600,3,1,600,0,12,11,0.02,1\n"
+        "346205,2404,600,3,1,600,2,5,1,-0.30,1\n"
+        "346205,2404,600,3,1,600,2,5,4,0.44,1\n"
+        "346205,2404,600,3,1,600,2,11,4,0.60,1\n"
+        "346205,2404,600,3,1,600,2,11,7,0.00,0\n");
 }
 
 
@@ -235,17 +235,17 @@ TEST_F(HasCsvPrinterTest, PhaseBiases)
     const Galileo_HAS_data has_data = make_message();
     ASSERT_TRUE(printer->print_message(&has_data));
     EXPECT_EQ(read_file(printer->get_phase_bias_filename()),
-        "ToW,WN,ToH,IOD,validity,gnssID,PRN,signal,phase_bias,av_flag,phase_discontinuity_ind\n"
-        "346205,2404,600,3,600,0,3,0,0.12,1,0\n"
-        "346205,2404,600,3,600,0,3,11,-0.03,1,1\n"
-        "346205,2404,600,3,600,0,7,0,0.00,1,2\n"
-        "346205,2404,600,3,600,0,7,11,0.00,1,2\n"
-        "346205,2404,600,3,600,0,12,0,0.00,0,0\n"
-        "346205,2404,600,3,600,0,12,11,0.50,1,3\n"
-        "346205,2404,600,3,600,2,5,1,0.05,1,1\n"
-        "346205,2404,600,3,600,2,5,4,0.00,0,1\n"
-        "346205,2404,600,3,600,2,11,4,-0.07,1,2\n"
-        "346205,2404,600,3,600,2,11,7,1.00,1,3\n");
+        "ToW,WN,ToH,IOD,maskID,validity,gnssID,PRN,signal,phase_bias,av_flag,phase_discontinuity_ind\n"
+        "346205,2404,600,3,1,600,0,3,0,0.12,1,0\n"
+        "346205,2404,600,3,1,600,0,3,11,-0.03,1,1\n"
+        "346205,2404,600,3,1,600,0,7,0,0.00,1,2\n"
+        "346205,2404,600,3,1,600,0,7,11,0.00,1,2\n"
+        "346205,2404,600,3,1,600,0,12,0,0.00,0,0\n"
+        "346205,2404,600,3,1,600,0,12,11,0.50,1,3\n"
+        "346205,2404,600,3,1,600,2,5,1,0.05,1,1\n"
+        "346205,2404,600,3,1,600,2,5,4,0.00,0,1\n"
+        "346205,2404,600,3,1,600,2,11,4,-0.07,1,2\n"
+        "346205,2404,600,3,1,600,2,11,7,1.00,1,3\n");
 }
 
 
@@ -262,7 +262,7 @@ TEST_F(HasCsvPrinterTest, UnknownTimeAndValidity)
     has_data.header.phase_bias_flag = false;
     ASSERT_TRUE(printer->print_message(&has_data));
     const std::string content = read_file(printer->get_orbit_filename());
-    EXPECT_NE(content.find("\n-1,-1,600,3,-1,-1,0,3,0.2500,-0.400,0.160\n"), std::string::npos) << content;
+    EXPECT_NE(content.find("\n-1,-1,600,3,1,-1,-1,0,3,0.2500,-0.400,0.160\n"), std::string::npos) << content;
 }
 
 

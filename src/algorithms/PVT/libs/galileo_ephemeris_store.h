@@ -19,6 +19,7 @@
 
 #include "galileo_ephemeris.h"
 #include <map>
+#include <utility>
 
 
 class Galileo_Ephemeris_Store
@@ -151,7 +152,7 @@ public:
                                 merged.E5a_DVS = secondary_it->second.E5a_DVS;
                             }
                     }
-                result[ephemeris.first] = merged;
+                result[ephemeris.first] = std::move(merged);
             }
         return result;
     }

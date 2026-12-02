@@ -129,7 +129,7 @@ protected:
         galileo.WN = fix.week - 1024;
         galileo.toe = galileo.toc = galileo.tow = tow;
         galileo.sqrtA = 5440.0;
-        pvt->gal_eph[1] = galileo;
+        pvt->gal_eph[1] = std::move(galileo);
         Galileo_Almanac galileo_almanac;
         galileo_almanac.PRN = 2;
         galileo_almanac.WNa = (fix.week - 1024) % 4;

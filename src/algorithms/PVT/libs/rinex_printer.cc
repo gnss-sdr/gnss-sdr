@@ -2626,7 +2626,7 @@ void add_obs_epoch_record(std::fstream& out, const boost::posix_time::ptime& sys
                         {
                             if (satellites_in_line == 12)
                                 {
-                                    lines.push_back(line);
+                                    lines.push_back(std::move(line));
                                     line = std::string(32, ' ');
                                     satellites_in_line = 0;
                                 }
@@ -2639,7 +2639,7 @@ void add_obs_epoch_record(std::fstream& out, const boost::posix_time::ptime& sys
                             satellites_in_line++;
                         }
                 }
-            lines.push_back(line);
+            lines.push_back(std::move(line));
             if (!offset.empty())
                 {
                     lines.front().resize(68, ' ');

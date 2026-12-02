@@ -290,11 +290,9 @@ void labsat23_source::write_samples_ls4(uint64_t data_index, int out_index, int 
         }
     else
         {
-            const auto buffer_index = data_index % data.size();
-
             for (int32_t i = 0; i < sample_count; ++i)
                 {
-                    write_samples_from_bytes(data[buffer_index], i * qua * 2, qua, out_samples[out_index + i]);
+                    write_samples_from_bytes(data[buffer_index], static_cast<uint64_t>(i) * static_cast<uint64_t>(qua) * 2U, qua, out_samples[out_index + i]);
                 }
         }
 }

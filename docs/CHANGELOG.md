@@ -260,10 +260,10 @@ All notable changes to GNSS-SDR will be documented in this file.
   [Galileo HAS Parser](https://github.com/borioda/HAS-decoding), except that all
   the files have a `maskID` column with the Mask ID of the message, and the code
   and phase biases files have no `gnssIOD` column, since the biases do not refer
-  to an issue of broadcast navigation data. Receivers with Galileo E6
-  write them with `PVT.has_csv_output_enabled=true` (default: `false`), in the
-  folder set by `PVT.has_output_file_path`. Thanks to Jorge García Mateos for
-  his advice and feedback on the HAS CSV output.
+  to an issue of broadcast navigation data. Receivers with Galileo E6 write them
+  with `PVT.has_csv_output_enabled=true` (default: `false`), in the folder set
+  by `PVT.has_output_file_path`. Thanks to Jorge García Mateos for his advice
+  and feedback on the HAS CSV output.
 - Fixed the time tags of the RINEX observation files written by BeiDou-only
   receivers. They are labelled as BeiDou Time (BDT) but were written in GPS
   time, 14 s ahead. The transmission times of the BeiDou ionospheric and time

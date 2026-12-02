@@ -17,10 +17,12 @@
 
 #include "freq_xlating_fir_filter.h"
 #include "configuration_interface.h"
+#include "freq_xlating_fir_filter_dp_ccf.h"
 #include <gnuradio/blocks/file_sink.h>
 #include <gnuradio/filter/firdes.h>
 #include <gnuradio/filter/pm_remez.h>
 #include <volk/volk.h>
+#include <iostream>
 #include <utility>
 
 #if USE_GLOG_AND_GFLAGS
@@ -36,7 +38,8 @@ FreqXlatingFirFilter::FreqXlatingFirFilter(const ConfigurationInterface* configu
     : role_(std::move(role)),
       in_streams_(in_streams),
       out_streams_(out_streams),
-      dump_(configuration->property(role_ + ".dump", false))
+      dump_(configuration->property(role_ + ".dump", false)),
+      double_precision_mixing_(configuration->property(role_ + ".double_precision_mixing", false))
 {
     const std::string default_input_item_type("gr_complex");
     const std::string default_output_item_type("gr_complex");
@@ -110,13 +113,23 @@ FreqXlatingFirFilter::FreqXlatingFirFilter(const ConfigurationInterface* configu
         }
 
     size_t item_size;
+    bool double_precision_block = false;
     DLOG(INFO) << "role " << role_;
     LOG(INFO) << "Created freq_xlating_fir_filter with " << taps_.size() << " taps";
     if ((taps_item_type_ == "float") && (input_item_type_ == "gr_complex") && (output_item_type_ == "gr_complex"))
         {
             item_size = sizeof(gr_complex);    // output
             input_size_ = sizeof(gr_complex);  // input
-            freq_xlating_fir_filter_ccf_ = gr::filter::freq_xlating_fir_filter_ccf::make(decimation_factor_, taps_, intermediate_freq_, sampling_freq_);
+            if (double_precision_mixing_)
+                {
+                    // GNU Radio's block shifts by the IF only to single precision
+                    freq_xlating_fir_filter_ccf_ = make_freq_xlating_fir_filter_dp_ccf(decimation_factor_, taps_, intermediate_freq_, sampling_freq_);
+                    double_precision_block = true;
+                }
+            else
+                {
+                    freq_xlating_fir_filter_ccf_ = gr::filter::freq_xlating_fir_filter_ccf::make(decimation_factor_, taps_, intermediate_freq_, sampling_freq_);
+                }
             DLOG(INFO) << "input_filter(" << freq_xlating_fir_filter_ccf_->unique_id() << ")";
         }
     else if ((taps_item_type_ == "float") && (input_item_type_ == "float") && (output_item_type_ == "gr_complex"))
@@ -166,6 +179,16 @@ FreqXlatingFirFilter::FreqXlatingFirFilter(const ConfigurationInterface* configu
             LOG(ERROR) << " Unknown input filter input/output item type conversion";
             item_size = sizeof(gr_complex);  // avoids uninitialization
             input_size_ = 0;                 // notifies wrong configuration
+        }
+
+    if (double_precision_mixing_ && !double_precision_block)
+        {
+            // Only the gr_complex -> gr_complex filter has a double-precision
+            // version; the others keep GNU Radio's single-precision shift.
+            const std::string message = role_ + ".double_precision_mixing=true is only supported with " +
+                                        "taps_item_type=float and gr_complex input and output; ignored";
+            LOG(WARNING) << message;
+            std::cout << "Warning: " << message << '\n';
         }
 
     if (dump_)

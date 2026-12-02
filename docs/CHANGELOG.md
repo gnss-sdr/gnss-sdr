@@ -505,6 +505,29 @@ All notable changes to GNSS-SDR will be documented in this file.
 - The log file now records the Doppler, code phase and test statistic (with its
   threshold) of each successful acquisition, and the receiver clock drift of
   each position fix shown.
+- A new input filter parameter `InputFilter.double_precision_mixing` (default
+  `false`) makes `Freq_Xlating_Fir_Filter` with `gr_complex` input and output
+  shift the band by the intermediate frequency in double precision (with other
+  item types it is ignored, with a warning). GNU Radio's
+  `freq_xlating_fir_filter_ccf` holds the phase step of the shift in single
+  precision, so it shifts by up to a few hertz less or more than
+  `InputFilter.IF`, more the larger the intermediate frequency (1.8 Hz at
+  -23.902 MHz and 61.44 Msps with a decimation of 6, the BeiDou B1I band of a
+  recording centred on 1585 MHz), and every Doppler and carrier phase tracked in
+  that band carries the error. The output is otherwise the same as that of GNU
+  Radio 3.9 and later, sample for sample and phase included. With GNU Radio 3.7
+  and 3.8, whose block starts its output rotation without the middle tap's
+  phase, the option also changes the carrier phase by that constant, to what GNU
+  Radio 3.9 and later give.
+- Fixed the prompt I and prompt Q fields of the DLL/PLL tracking dump
+  (`Tracking_XX.dump=true` and `Tracking_XX.dump_socket`) for BeiDou B1C tracked
+  on its pilot (`Tracking_1D.track_pilot=true`). The dump stored the real axis
+  of the data correlator output as prompt I, while the data symbols are on the
+  imaginary axis when `Tracking_1D.b1c_prompt_use_data_q` is `true` (its
+  default), so prompt I held only noise. Prompt I now holds the axis that the
+  telemetry decoder reads the data symbols from, with the correlator's own sign:
+  it is the opposite of the decoder's while the PLL holds the pilot at 180
+  degrees (`Tracking_1D.keep_phase_at_secondary_lock=true`).
 
 See the definitions of concepts and metrics at
 https://gnss-sdr.org/design-forces/

@@ -57,7 +57,10 @@ constexpr int IN_CROSS_TRACK_DECIMALS = 3;  // 0.008 m
 constexpr int CLOCK_DECIMALS = 4;           // 0.0025 m
 constexpr int BIAS_DECIMALS = 2;            // 0.02 m and 0.01 cycles
 
-const std::string COMMON_HEADER("ToW,WN,ToH,IOD,gnssIOD,validity,gnssID,PRN");
+// First columns of the rows. The code and phase biases do not refer to an issue
+// of broadcast navigation data, so their files have no gnssIOD column.
+const std::string ORBIT_CLOCK_HEADER("ToW,WN,ToH,IOD,gnssIOD,validity,gnssID,PRN");
+const std::string BIAS_HEADER("ToW,WN,ToH,IOD,validity,gnssID,PRN");
 
 
 std::string to_fixed(double value, int decimals)
@@ -203,22 +206,46 @@ std::string orbit_value(int16_t raw, int16_t unavailable_raw, float scale_factor
 }
 
 
-// ToW,WN,ToH,IOD,gnssIOD,validity,gnssID,PRN columns
-std::string row_prefix(const Galileo_HAS_data& has_data, uint8_t validity_index, uint8_t gnss_id, int prn, int gnss_iod)
+// ToW,WN,ToH,IOD columns
+std::string message_columns(const Galileo_HAS_data& has_data)
 {
     const int64_t tow = (has_data.tow < GALILEO_HAS_SECONDS_PER_WEEK) ? static_cast<int64_t>(has_data.tow) : -1;
     const int64_t week = (has_data.week != GALILEO_HAS_INVALID_WEEK) ? static_cast<int64_t>(has_data.week) + GPS_GST_WEEK_OFFSET : -1;
-    const uint16_t validity_s = has_data.get_validity_interval_s(validity_index);
-    const int validity = (validity_s > 0) ? static_cast<int>(validity_s) : -1;  // -1 for the reserved index
 
     return std::to_string(tow) + ',' +
            std::to_string(week) + ',' +
            std::to_string(has_data.header.toh) + ',' +
-           std::to_string(has_data.header.iod_set_id) + ',' +
-           std::to_string(gnss_iod) + ',' +
-           std::to_string(validity) + ',' +
+           std::to_string(has_data.header.iod_set_id);
+}
+
+
+// validity,gnssID,PRN columns
+std::string satellite_columns(const Galileo_HAS_data& has_data, uint8_t validity_index, uint8_t gnss_id, int prn)
+{
+    const uint16_t validity_s = has_data.get_validity_interval_s(validity_index);
+    const int validity = (validity_s > 0) ? static_cast<int>(validity_s) : -1;  // -1 for the reserved index
+
+    return std::to_string(validity) + ',' +
            std::to_string(gnss_id) + ',' +
            std::to_string(prn);
+}
+
+
+// ToW,WN,ToH,IOD,gnssIOD,validity,gnssID,PRN columns of the orbit and clock
+// corrections files
+std::string row_prefix(const Galileo_HAS_data& has_data, uint8_t validity_index, uint8_t gnss_id, int prn, int gnss_iod)
+{
+    return message_columns(has_data) + ',' +
+           std::to_string(gnss_iod) + ',' +
+           satellite_columns(has_data, validity_index, gnss_id, prn);
+}
+
+
+// ToW,WN,ToH,IOD,validity,gnssID,PRN columns of the code and phase biases files
+std::string bias_row_prefix(const Galileo_HAS_data& has_data, uint8_t validity_index, uint8_t gnss_id, int prn)
+{
+    return message_columns(has_data) + ',' +
+           satellite_columns(has_data, validity_index, gnss_id, prn);
 }
 }  // namespace
 
@@ -232,10 +259,10 @@ Has_Csv_Printer::Has_Csv_Printer(const std::string& base_path,
         {
             base_name += "_" + time_tag();
         }
-    open_file(d_orbit_file, base_name + "_has_orb.csv", COMMON_HEADER + ",delta_radial,delta_in_track,delta_cross_track");
-    open_file(d_clock_file, base_name + "_has_clk.csv", COMMON_HEADER + ",multiplier,delta_clock_c0,status");
-    open_file(d_code_bias_file, base_name + "_has_cb.csv", COMMON_HEADER + ",signal,code_bias,av_flag");
-    open_file(d_phase_bias_file, base_name + "_has_cp.csv", COMMON_HEADER + ",signal,phase_bias,av_flag,phase_discontinuity_ind");
+    open_file(d_orbit_file, base_name + "_has_orb.csv", ORBIT_CLOCK_HEADER + ",delta_radial,delta_in_track,delta_cross_track");
+    open_file(d_clock_file, base_name + "_has_clk.csv", ORBIT_CLOCK_HEADER + ",multiplier,delta_clock_c0,status");
+    open_file(d_code_bias_file, base_name + "_has_cb.csv", BIAS_HEADER + ",signal,code_bias,av_flag");
+    open_file(d_phase_bias_file, base_name + "_has_cp.csv", BIAS_HEADER + ",signal,phase_bias,av_flag,phase_discontinuity_ind");
 }
 
 
@@ -421,7 +448,7 @@ bool Has_Csv_Printer::print_code_biases(const Galileo_HAS_data& has_data)
                         {
                             return printed;
                         }
-                    const std::string prefix = row_prefix(has_data, has_data.validity_interval_index_code_bias_corrections, has_data.gnss_id_mask[sys], prns[s], gnss_iod_at(has_data, sat));
+                    const std::string prefix = bias_row_prefix(has_data, has_data.validity_interval_index_code_bias_corrections, has_data.gnss_id_mask[sys], prns[s]);
                     for (size_t c = 0; c < signals.size() && c < has_data.code_bias[sat].size(); c++)
                         {
                             if (!is_cell_in_mask(has_data, sys, s, c))
@@ -452,7 +479,7 @@ bool Has_Csv_Printer::print_phase_biases(const Galileo_HAS_data& has_data)
                         {
                             return printed;
                         }
-                    const std::string prefix = row_prefix(has_data, has_data.validity_interval_index_phase_bias_corrections, has_data.gnss_id_mask[sys], prns[s], gnss_iod_at(has_data, sat));
+                    const std::string prefix = bias_row_prefix(has_data, has_data.validity_interval_index_phase_bias_corrections, has_data.gnss_id_mask[sys], prns[s]);
                     for (size_t p = 0; p < signals.size() && p < has_data.phase_bias[sat].size() && p < has_data.phase_discontinuity_indicator[sat].size(); p++)
                         {
                             if (!is_cell_in_mask(has_data, sys, s, p))

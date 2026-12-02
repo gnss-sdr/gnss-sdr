@@ -31,9 +31,10 @@ class Galileo_HAS_data;
 
 /*!
  * \brief Prints the corrections of Galileo HAS Message Type 1 in four CSV
- * files, with the same columns as the ones written by the Galileo HAS Parser
- * (GHASP, https://github.com/borioda/HAS-decoding), so that the tools reading
- * the files of one can read the files of the other:
+ * files, with the columns of the ones written by the Galileo HAS Parser
+ * (GHASP, https://github.com/borioda/HAS-decoding) except for the gnssIOD
+ * column of the biases files (see below), so that the tools reading the
+ * columns of one by their name can read the files of the other:
  *
  * - <base>_has_orb.csv: orbit corrections, one row per satellite.
  * - <base>_has_clk.csv: clock full-set and subset corrections, one row per
@@ -41,7 +42,8 @@ class Galileo_HAS_data;
  * - <base>_has_cb.csv: code biases, one row per satellite and signal.
  * - <base>_has_cp.csv: phase biases, one row per satellite and signal.
  *
- * All the rows start with the columns ToW,WN,ToH,IOD,gnssIOD,validity,gnssID,PRN:
+ * The rows of the orbit and clock corrections files start with the columns
+ * ToW,WN,ToH,IOD,gnssIOD,validity,gnssID,PRN:
  * - ToW: time of week [s] at which the message was received.
  * - WN: GPS week number (the Galileo week plus 1024).
  * - ToH: Time of Hour [s] of the MT1 header.
@@ -51,6 +53,13 @@ class Galileo_HAS_data;
  * - gnssID: GNSS ID (0: GPS, 2: Galileo).
  * - PRN: satellite PRN.
  * Unknown values are written as -1.
+ *
+ * The rows of the code and phase biases files start with the same columns
+ * but gnssIOD, that is, ToW,WN,ToH,IOD,validity,gnssID,PRN. The biases do not
+ * refer to an issue of broadcast navigation data: the Code Biases and Phase
+ * Biases blocks carry no Reference IOD, and the code biases replace the
+ * broadcast group delays (HAS SIS ICD 1.0 Section 7.4). GHASP writes there
+ * the Reference IOD of the last decoded orbit corrections.
  *
  * Then, the orbit corrections file adds delta_radial,delta_in_track,
  * delta_cross_track [m], written as nan when not available. The clock

@@ -444,18 +444,21 @@ uint64_t FileSourceBase::computeSamplesInFile() const
             return 1;
         }
 
+    // The samples to process are counted at the output of source(): if there
+    // is some kind of compression/encoding, figure out the uncompressed number
+    // of samples
+    const auto samples_in_file = static_cast<uint64_t>(std::floor(packetsPerSample() * size / item_size()));
+
+    // samplesToSkip() counts items of the file
+    const auto skipped_samples = static_cast<uint64_t>(std::ceil(to_skip * packetsPerSample()));
+
     // if configured with 0 samples (read the whole file), figure out how many samples are in the file, and go from there
     if (n_samples == 0)
         {
-            // if there is some kind of compression/encoding, figure out the uncompressed number of samples
-            n_samples = std::floor(packetsPerSample() * size / item_size());
+            n_samples = samples_in_file;
 
             DLOG(INFO) << "Total samples in the file= " << n_samples;
             std::cout << "Processing file " << filename() << ", which contains " << n_samples << " samples (" << size << " bytes)\n";
-
-            // samplesToSkip() counts items of the file, and the samples to
-            // process are counted at the output of source()
-            const auto skipped_samples = static_cast<uint64_t>(std::ceil(to_skip * packetsPerSample()));
 
             if (n_samples > (skipped_samples + tail))
                 {
@@ -471,13 +474,19 @@ uint64_t FileSourceBase::computeSamplesInFile() const
         }
     else
         {
-            if (n_samples > size - to_skip - tail)
+            // A file that is repeated has no end. Otherwise, do not wait for
+            // samples that the file does not hold.
+            if (!repeat())
                 {
-                    std::cout << "Warning: file " << filename() << " has " << size - to_skip
-                              << " samples, but " << role_ << ".samples has been set to " << n_samples << ".\n"
-                              << " Setting " << role_ << ".samples to " << size - to_skip - tail
-                              << " (" << to_skip << " samples skipped at header and " << tail << " samples skipped at the tail).\n";
-                    n_samples = size - to_skip - tail;
+                    const uint64_t samples_available = samples_in_file > (skipped_samples + tail) ? samples_in_file - skipped_samples - tail : 1;
+                    if (n_samples > samples_available)
+                        {
+                            std::cout << "Warning: file " << filename() << " has " << samples_in_file
+                                      << " samples, but " << role_ << ".samples has been set to " << n_samples << ".\n"
+                                      << " Setting " << role_ << ".samples to " << samples_available
+                                      << " (" << skipped_samples << " samples skipped at header and " << tail << " samples skipped at the tail).\n";
+                            n_samples = samples_available;
+                        }
                 }
             std::cout << "Processing " << n_samples << " samples from file " << filename() << '\n';
         }

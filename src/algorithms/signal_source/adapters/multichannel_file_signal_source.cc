@@ -20,6 +20,7 @@
 #include "gnss_sdr_flags.h"
 #include "gnss_sdr_string_literals.h"
 #include "gnss_sdr_valve.h"
+#include <algorithm>
 #include <exception>
 #include <fstream>
 #include <iomanip>
@@ -154,7 +155,7 @@ MultichannelFileSignalSource::MultichannelFileSignalSource(const ConfigurationIn
         }
 
     // todo from here.... add mux demux also
-    if (samples_ == 0)  // read all file
+    if (samples_ == 0 || !repeat_)  // read all file, or do not go beyond its end
         {
             /*!
              * BUG workaround: The GNU Radio file source does not stop the receiver after reaching the End of File.
@@ -174,16 +175,30 @@ MultichannelFileSignalSource::MultichannelFileSignalSource(const ConfigurationIn
                     std::cout << "file_signal_source: Unable to open the samples file " << filename_vec_.at(0).c_str() << '\n';
                     LOG(ERROR) << "file_signal_source: Unable to open the samples file " << filename_vec_.at(0).c_str();
                 }
-            std::streamsize ss = std::cout.precision();
-            std::cout << std::setprecision(16);
-            std::cout << "Processing file " << filename_vec_.at(0) << ", which contains " << static_cast<double>(size) << " [bytes]\n";
-            std::cout.precision(ss);
+            if (samples_ == 0)
+                {
+                    std::streamsize ss = std::cout.precision();
+                    std::cout << std::setprecision(16);
+                    std::cout << "Processing file " << filename_vec_.at(0) << ", which contains " << static_cast<double>(size) << " [bytes]\n";
+                    std::cout.precision(ss);
+                }
 
             if (size > 0)
                 {
                     int64_t bytes_to_skip = samples_to_skip * item_size_;
                     int64_t bytes_to_process = static_cast<int64_t>(size) - bytes_to_skip;
-                    samples_ = floor(static_cast<double>(bytes_to_process) / static_cast<double>(item_size()) - ceil(0.002 * static_cast<double>(sampling_frequency_)));  // process all the samples available in the file excluding at least the last 1 ms
+                    const double samples_available = floor(static_cast<double>(bytes_to_process) / static_cast<double>(item_size()) - ceil(0.002 * static_cast<double>(sampling_frequency_)));  // all the samples available in the file excluding at least the last 1 ms
+                    if (samples_ == 0)
+                        {
+                            samples_ = samples_available;
+                        }
+                    else if (static_cast<double>(samples_) > samples_available)
+                        {
+                            const auto samples_to_process = static_cast<uint64_t>(std::max(samples_available, 0.0));
+                            LOG(WARNING) << role << ".samples=" << samples_ << " goes beyond the end of file " << filename_vec_.at(0)
+                                         << ". Processing " << samples_to_process << " samples.";
+                            samples_ = samples_to_process;
+                        }
                 }
         }
 

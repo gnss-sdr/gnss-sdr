@@ -38,7 +38,8 @@ TwoBitPackedFileSignalSource::TwoBitPackedFileSignalSource(
     : FileSourceBase(configuration, role, "Two_Bit_Packed_File_Signal_Source"s, queue, "byte"s), sample_type_(configuration->property(role + ".sample_type", "real"s)),  // options: "real", "iq", "qi"
       big_endian_items_(configuration->property(role + ".big_endian_items", true)),
       big_endian_bytes_(configuration->property(role + ".big_endian_bytes", false)),
-      reverse_interleaving_(false)
+      reverse_interleaving_(false),
+      complex_samples_(false)
 {
     if (in_streams > 0)
         {
@@ -101,7 +102,12 @@ std::tuple<size_t, bool> TwoBitPackedFileSignalSource::itemTypeToSize()
         }
 
 
-    return std::make_tuple(item_size, is_complex_t);
+    // The iq and qi sample types are delivered as gr_complex items, one per
+    // sample, which packetsPerSample() already accounts for. The flag returned
+    // to the base class tells whether source() delivers two items per sample.
+    complex_samples_ = is_complex_t;
+
+    return std::make_tuple(item_size, false);
 }
 
 // item_size() reports in bytes. Each sample is 2 bits, so the size is 8/2 = 4 packets per
@@ -110,7 +116,7 @@ std::tuple<size_t, bool> TwoBitPackedFileSignalSource::itemTypeToSize()
 double TwoBitPackedFileSignalSource::packetsPerSample() const
 {
     auto packets = item_size() * 4.0;
-    if (is_complex())
+    if (complex_samples_)
         {
             packets /= 2;
         }
@@ -125,7 +131,7 @@ void TwoBitPackedFileSignalSource::create_file_source_hook()
         big_endian_items_, reverse_interleaving_);
     DLOG(INFO) << "unpack_byte_2bit_samples(" << unpack_samples_->unique_id() << ")";
 
-    if (is_complex())
+    if (complex_samples_)
         {
             char_to_float_ = gr::blocks::interleaved_char_to_complex::make(false);
             DLOG(INFO) << "interleaved_char_to_complex(" << char_to_float_->unique_id() << ")";

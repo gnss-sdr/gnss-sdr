@@ -80,6 +80,7 @@ private:
     bool big_endian_items_;
     bool big_endian_bytes_;
     bool reverse_interleaving_;
+    bool complex_samples_;
     unpack_2bit_samples_sptr unpack_samples_;
     gnss_shared_ptr<gr::block> char_to_float_;
 };

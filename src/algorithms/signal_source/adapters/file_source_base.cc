@@ -453,10 +453,14 @@ uint64_t FileSourceBase::computeSamplesInFile() const
             DLOG(INFO) << "Total samples in the file= " << n_samples;
             std::cout << "Processing file " << filename() << ", which contains " << n_samples << " samples (" << size << " bytes)\n";
 
-            if (n_samples > (to_skip + tail))
+            // samplesToSkip() counts items of the file, and the samples to
+            // process are counted at the output of source()
+            const auto skipped_samples = static_cast<uint64_t>(std::ceil(to_skip * packetsPerSample()));
+
+            if (n_samples > (skipped_samples + tail))
                 {
                     // process all the samples available in the file excluding the hearder and the tail
-                    n_samples -= to_skip + tail;
+                    n_samples -= skipped_samples + tail;
                 }
             else
                 {
@@ -557,8 +561,15 @@ gr::blocks::throttle::sptr FileSourceBase::create_throttle()
     if (enable_throttle_control_)
         {
             // if we are throttling...
-            throttle_ = gr::blocks::throttle::make(source_item_size(), sampling_frequency());
-            DLOG(INFO) << "throttle(" << throttle_->unique_id() << ")";
+            // The throttle counts items at the output of source(). Interleaved
+            // item types (ishort, ibyte) carry two items per complex sample,
+            // unless the source chain already delivers one item per sample
+            // (the size of its items then differs from the one of the file).
+            const size_t throttle_item_size = source_item_size();
+            const bool two_items_per_sample = is_complex() && (throttle_item_size == item_size());
+            const double items_per_second = static_cast<double>(sampling_frequency()) * (two_items_per_sample ? 2.0 : 1.0);
+            throttle_ = gr::blocks::throttle::make(throttle_item_size, items_per_second);
+            DLOG(INFO) << "throttle(" << throttle_->unique_id() << ") at " << items_per_second << " items per second";
 
             // enable subclass hooks
             create_throttle_hook();

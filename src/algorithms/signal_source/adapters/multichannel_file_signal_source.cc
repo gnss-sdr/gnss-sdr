@@ -203,9 +203,12 @@ MultichannelFileSignalSource::MultichannelFileSignalSource(const ConfigurationIn
 
     if (enable_throttle_control_)
         {
+            // The throttle counts file items: interleaved item types (ishort,
+            // ibyte) carry two items per complex sample.
+            const double items_per_second = static_cast<double>(sampling_frequency_) * (is_complex ? 2.0 : 1.0);
             for (int32_t n = 0; n < n_channels_; n++)
                 {
-                    throttle_vec_.push_back(gr::blocks::throttle::make(item_size_, sampling_frequency_));
+                    throttle_vec_.push_back(gr::blocks::throttle::make(item_size_, items_per_second));
                 }
         }
 

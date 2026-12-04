@@ -442,6 +442,11 @@ All notable changes to GNSS-SDR will be documented in this file.
   one record per symbol. This stores the prompt correlator output of the code
   periods inside a symbol (for instance, each of the 20 periods of a GPS L1 C/A
   bit). The record layout does not change.
+- Fixed the replay rate of `File_Signal_Source`, `File_Timestamp_Signal_Source`,
+  and `Multichannel_File_Signal_Source` with
+  `SignalSource.enable_throttle_control=true` for the interleaved item types
+  `ishort` and `ibyte`, which were played at half the rate set in
+  `SignalSource.sampling_frequency`.
 
 See the definitions of concepts and metrics at
 https://gnss-sdr.org/design-forces/

@@ -60,6 +60,9 @@ std::tuple<size_t, bool> SpirFileSignalSource::itemTypeToSize()
     return std::make_tuple(item_size, is_complex);
 }
 
+// 1 int -> 2 samples
+double SpirFileSignalSource::packetsPerSample() const { return 2.0; }
+
 // This class feeds the file data through a decoder to produce samples; for all intents this is the "source"
 gnss_shared_ptr<gr::block> SpirFileSignalSource::source() const { return unpack_intspir_; }
 

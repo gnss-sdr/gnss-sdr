@@ -24,7 +24,6 @@
 #include "signal_source_base.h"
 #include "unpack_gss6450_samples.h"
 #include <gnuradio/blocks/endian_swap.h>
-#include <gnuradio/blocks/file_sink.h>
 #include <gnuradio/blocks/file_source.h>
 #include <gnuradio/blocks/null_sink.h>
 #include <gnuradio/blocks/stream_to_streams.h>
@@ -120,7 +119,6 @@ private:
     std::vector<gr::blocks::endian_swap::sptr> endian_vec_;
     std::vector<gr::blocks::null_sink::sptr> null_sinks_;
     std::vector<unpack_gss6450_samples_sptr> unpack_gss6450_vec_;
-    std::vector<gr::blocks::file_sink::sptr> sink_vec_;
     std::vector<gr::blocks::throttle::sptr> throttle_vec_;
     std::string filename_;
     std::string dump_filename_;

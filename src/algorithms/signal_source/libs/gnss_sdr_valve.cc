@@ -75,6 +75,28 @@ void Gnss_Sdr_Valve::open_valve()
 }
 
 
+bool Gnss_Sdr_Valve::dump_to_file(const std::string& filename)
+{
+    d_dump_file.open(filename.c_str(), std::ios::out | std::ios::binary | std::ios::trunc);
+    if (!d_dump_file.is_open())
+        {
+            LOG(WARNING) << "Valve: unable to open the dump file " << filename;
+            return false;
+        }
+    return true;
+}
+
+
+bool Gnss_Sdr_Valve::stop()
+{
+    if (d_dump_file.is_open())
+        {
+            d_dump_file.flush();
+        }
+    return true;
+}
+
+
 int Gnss_Sdr_Valve::work(int noutput_items,
     gr_vector_const_void_star& input_items,
     gr_vector_void_star& output_items)
@@ -89,6 +111,11 @@ int Gnss_Sdr_Valve::work(int noutput_items,
             if (d_ncopied_items >= d_nitems)
                 {
                     LOG(INFO) << "Stopping receiver, " << d_ncopied_items << " samples processed";
+                    if (d_dump_file.is_open())
+                        {
+                            // the dump is complete before the receiver is told to stop
+                            d_dump_file.flush();
+                        }
                     if (!DeterministicClock::instance().enabled())
                         {
                             d_queue->push(pmt::make_any(command_event_make(200, 0)));
@@ -110,6 +137,10 @@ int Gnss_Sdr_Valve::work(int noutput_items,
                 {
                     std::memcpy(output_items[ch], input_items[ch], n * input_signature()->sizeof_stream_item(ch));
                 }
+            if (d_dump_file.is_open())
+                {
+                    d_dump_file.write(static_cast<const char*>(input_items[0]), static_cast<std::streamsize>(n * input_signature()->sizeof_stream_item(0)));
+                }
             d_ncopied_items += n;
             return n;
         }
@@ -121,6 +152,10 @@ int Gnss_Sdr_Valve::work(int noutput_items,
     for (size_t ch = 0; ch < output_items.size(); ch++)
         {
             std::memcpy(output_items[ch], input_items[ch], noutput_items * input_signature()->sizeof_stream_item(ch));
+        }
+    if (d_dump_file.is_open())
+        {
+            d_dump_file.write(static_cast<const char*>(input_items[0]), static_cast<std::streamsize>(noutput_items * input_signature()->sizeof_stream_item(0)));
         }
     return noutput_items;
 }

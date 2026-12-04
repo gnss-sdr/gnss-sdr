@@ -28,6 +28,8 @@
 #include <pmt/pmt.h>
 #include <cstddef>  // for size_t
 #include <cstdint>
+#include <fstream>
+#include <string>
 
 /** \addtogroup Signal_Source
  * \{ */
@@ -64,9 +66,18 @@ class Gnss_Sdr_Valve : public gr::sync_block
 public:
     void open_valve();
 
+    /*!
+     * \brief Writes the items of the first stream that pass through the valve
+     * to a file, which is complete when the STOP message is sent. To be called
+     * before the flowgraph starts. Returns false if the file cannot be opened.
+     */
+    bool dump_to_file(const std::string& filename);
+
+    bool stop() override;  //!< Called by GNU Radio when the block stops
+
     int work(int noutput_items,
         gr_vector_const_void_star& input_items,
-        gr_vector_void_star& output_items);
+        gr_vector_void_star& output_items) override;
 
 private:
     friend gnss_shared_ptr<Gnss_Sdr_Valve> gnss_sdr_make_valve(
@@ -93,6 +104,7 @@ private:
         bool stop_flowgraph,
         int n_streams);
 
+    std::ofstream d_dump_file;
     uint64_t d_nitems;
     uint64_t d_ncopied_items;
     Concurrent_Queue<pmt::pmt_t>* d_queue;

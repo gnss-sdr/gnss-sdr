@@ -27,6 +27,8 @@
 #include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <stdexcept>
+#include <string>
 #include <utility>
 
 #if USE_GLOG_AND_GFLAGS
@@ -248,12 +250,19 @@ GSS6450FileSignalSource::GSS6450FileSignalSource(const ConfigurationInterface* c
 
     for (int32_t i = 0; i < n_channels_; i++)
         {
-            valve_vec_.emplace_back(gnss_sdr_make_valve(sizeof(gr_complex), samples_, queue, true, 1));
+            auto valve = gnss_sdr_make_valve(sizeof(gr_complex), samples_, queue, true, 1);
             if (dump_)
                 {
-                    std::string tmp_str = dump_filename_ + "_ch" + std::to_string(i);
-                    sink_vec_.push_back(gr::blocks::file_sink::make(sizeof(gr_complex), tmp_str.c_str()));
+                    // The valve writes the samples that pass through it. A file
+                    // sink connected to its output could be stopped before
+                    // writing the last ones.
+                    const std::string dump_filename = dump_filename_ + "_ch" + std::to_string(i);
+                    if (!valve->dump_to_file(dump_filename))
+                        {
+                            throw std::runtime_error("can't open file " + dump_filename);
+                        }
                 }
+            valve_vec_.emplace_back(std::move(valve));
             if (enable_throttle_control_)
                 {
                     throttle_vec_.push_back(gr::blocks::throttle::make(sizeof(gr_complex), sampling_frequency_));
@@ -589,10 +598,6 @@ void GSS6450FileSignalSource::connect(gr::top_block_sptr top_block)
                         {
                             top_block->connect(unpack_gss6450_vec_.at(i), 0, valve_vec_.at(i), 0);
                         }
-                    if (dump_)
-                        {
-                            top_block->connect(valve_vec_.at(i), 0, sink_vec_.at(i), 0);
-                        }
 
                     top_block->connect(valve_vec_.at(i), 0, null_sinks_.at(i), 0);
                 }
@@ -647,10 +652,6 @@ void GSS6450FileSignalSource::disconnect(gr::top_block_sptr top_block)
                     else
                         {
                             top_block->disconnect(unpack_gss6450_vec_.at(i), 0, valve_vec_.at(i), 0);
-                        }
-                    if (dump_)
-                        {
-                            top_block->disconnect(valve_vec_.at(i), 0, sink_vec_.at(i), 0);
                         }
 
                     top_block->disconnect(valve_vec_.at(i), 0, null_sinks_.at(i), 0);

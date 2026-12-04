@@ -33,6 +33,7 @@
 #include <algorithm>  // for std::max
 #include <cmath>      // for ceil, floor
 #include <iostream>   // for std::cout, std:cerr
+#include <stdexcept>  // for std::runtime_error
 #include <utility>    // for std::move
 
 #if USE_GLOG_AND_GFLAGS
@@ -601,7 +602,18 @@ gnss_shared_ptr<gr::block> FileSourceBase::create_valve()
                 {
                     n_streams = source_output_signature->min_streams();
                 }
-            valve_ = gnss_sdr_make_valve(source_output_signature->sizeof_stream_item(0), samples(), queue_, true, n_streams);
+            auto valve = gnss_sdr_make_valve(source_output_signature->sizeof_stream_item(0), samples(), queue_, true, n_streams);
+            if (dump_)
+                {
+                    // The valve writes the samples that pass through it. A file
+                    // sink connected to its output could be stopped before
+                    // writing the last ones.
+                    if (!valve->dump_to_file(dump_filename_))
+                        {
+                            throw std::runtime_error("can't open file " + dump_filename_);
+                        }
+                }
+            valve_ = std::move(valve);
             DLOG(INFO) << "valve(" << valve_->unique_id() << ")";
 
             // enable subclass hooks
@@ -613,7 +625,7 @@ gnss_shared_ptr<gr::block> FileSourceBase::create_valve()
 
 gr::blocks::file_sink::sptr FileSourceBase::create_sink()
 {
-    if (dump_)
+    if (dump_ && !valve_)  // with a valve, it is the valve that writes the dump
         {
             sink_ = gr::blocks::file_sink::make(source_item_size(), dump_filename_.c_str());
             DLOG(INFO) << "file_sink(" << sink_->unique_id() << ")";

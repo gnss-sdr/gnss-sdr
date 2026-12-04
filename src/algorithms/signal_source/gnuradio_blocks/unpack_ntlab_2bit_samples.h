@@ -52,6 +52,11 @@ unpack_ntlab_2bit_samples_sptr make_unpack_ntlab_2bit_samples(
  *
  * M = magnitude bit (1->|sample|=3, 0->|sample|=1)
  * S = sign     bit (1->positive, 0->negative)
+ *
+ * The samples of a byte are assigned to the channels in turn: with four
+ * channels, sample n is the one of channel n; with two channels, samples 0 and
+ * 2 are consecutive samples of channel 0, and samples 1 and 3 of channel 1;
+ * with one channel, the byte holds four consecutive samples of that channel.
  */
 class unpack_ntlab_2bit_samples : public gr::sync_interpolator
 {

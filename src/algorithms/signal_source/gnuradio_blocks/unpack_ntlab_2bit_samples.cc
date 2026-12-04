@@ -54,23 +54,27 @@ int unpack_ntlab_2bit_samples::work(int noutput_items,
             out[ch] = static_cast<float *>(output_items[ch]);
         }
 
-    for (int i = 0; i < noutput_items; ++i)
+    // Each byte holds SAMPLES_PER_BYTE / nch sampling instants, so that is
+    // the number of output items per channel and input byte.
+    const int instants_per_byte = SAMPLES_PER_BYTE / nch;
+    const int nbytes = noutput_items / instants_per_byte;
+
+    for (int i = 0; i < nbytes; ++i)
         {
             auto b = static_cast<uint8_t>(in[i]);
-            int j = 0;
-            for (int n = 0; n < SAMPLES_PER_BYTE; ++n)
+            int n = 0;  // 2-bit sample in the byte, from the most significant bits
+            for (int k = 0; k < instants_per_byte; ++k)
                 {
-                    int shift = 2 * (3 - n);           // 6, 4, 2, 0
-                    int M = (b >> (shift + 1)) & 0x1;  // magnitude bit
-                    int S = (b >> shift) & 0x1;        // sign bit
-                    int mag = M ? 3 : 1;
-                    int val = S ? +mag : -mag;
-
-                    out[j][i] = static_cast<float>(val);
-
-                    if (++j == nch)  // iterate through each channel
+                    for (int ch = 0; ch < nch; ++ch)  // iterate through each channel
                         {
-                            j = 0;
+                            int shift = 2 * (3 - n);           // 6, 4, 2, 0
+                            int M = (b >> (shift + 1)) & 0x1;  // magnitude bit
+                            int S = (b >> shift) & 0x1;        // sign bit
+                            int mag = M ? 3 : 1;
+                            int val = S ? +mag : -mag;
+
+                            out[ch][i * instants_per_byte + k] = static_cast<float>(val);
+                            ++n;
                         }
                 }
         }

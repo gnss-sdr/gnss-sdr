@@ -73,26 +73,24 @@ auto ZmqSignalSource::item_size() -> size_t { return d_item_size; }
 
 auto ZmqSignalSource::connect(gr::top_block_sptr top_block) -> void
 {
+    top_block->connect(d_source_block, 0, d_vec_block, 0);
+
     if (d_dump)
         {
             d_dump_sink = gr::blocks::file_sink::make(item_size(), d_dump_filename.data());
-            top_block->connect(get_right_block(), 0, d_dump_sink, 0);
+            top_block->connect(d_vec_block, 0, d_dump_sink, 0);
         }
-
-    top_block->connect(d_source_block, 0, d_vec_block, 0);
 }
 
 
 auto ZmqSignalSource::disconnect(gr::top_block_sptr top_block) -> void
 {
-    if (d_dump)
+    if (d_dump_sink)
         {
-            top_block->disconnect(d_dump_sink);
+            top_block->disconnect(d_vec_block, 0, d_dump_sink, 0);
         }
 
-    // this might be redundant
-    top_block->disconnect(d_vec_block);
-    top_block->disconnect(d_source_block);
+    top_block->disconnect(d_source_block, 0, d_vec_block, 0);
 }
 
 

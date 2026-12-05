@@ -107,8 +107,8 @@ private:
     boost::condition not_full_;
     boost::condition not_empty_;
 
-    // lookup for scaling data
-    boost::array<float, 0xff> lookup_{};
+    // lookup for scaling data, one entry per byte value
+    boost::array<float, 256> lookup_{};
 
     // IO members
     b_io_context io_context_;

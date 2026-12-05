@@ -64,9 +64,9 @@ rtl_tcp_signal_source_c::rtl_tcp_signal_source_c(const std::string &address,
     boost::system::error_code ec;
 
     // 1. Setup lookup table
-    for (unsigned i = 0; i < 0xff; i++)
+    for (unsigned i = 0; i < lookup_.size(); i++)
         {
-            lookup_[i] = (static_cast<float>(i & 0xff) - 127.4F) * (1.0F / 128.0F);
+            lookup_[i] = (static_cast<float>(i) - 127.4F) * (1.0F / 128.0F);
         }
 #if BOOST_ASIO_USE_FROM_STRING
     ip::address addr = ip::address::from_string(address, ec);

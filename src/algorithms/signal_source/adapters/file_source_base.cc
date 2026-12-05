@@ -434,17 +434,6 @@ uint64_t FileSourceBase::computeSamplesInFile() const
      */
     const auto tail = static_cast<uint64_t>(std::ceil(minimum_tail_s_ * sampling_frequency()));
 
-    if (tail > size)
-        {
-            std::cout << "Warning: file " << filename() << " has " << size << " samples (it is too short).\n";
-            return 1;
-        }
-    if (to_skip + tail > size)
-        {
-            std::cout << "Warning: " << role_ << ".seconds_to_skip is larger than file duration.\n";
-            return 1;
-        }
-
     // The samples to process are counted at the output of source(): if there
     // is some kind of compression/encoding, figure out the uncompressed number
     // of samples
@@ -452,6 +441,17 @@ uint64_t FileSourceBase::computeSamplesInFile() const
 
     // samplesToSkip() counts items of the file
     const auto skipped_samples = static_cast<uint64_t>(std::ceil(to_skip * packetsPerSample()));
+
+    if (samples_in_file == 0 || tail > samples_in_file)
+        {
+            std::cout << "Warning: file " << filename() << " has " << samples_in_file << " samples (it is too short).\n";
+            return 1;
+        }
+    if (skipped_samples + tail > samples_in_file)
+        {
+            std::cout << "Warning: " << role_ << ".seconds_to_skip is larger than file duration.\n";
+            return 1;
+        }
 
     // if configured with 0 samples (read the whole file), figure out how many samples are in the file, and go from there
     if (n_samples == 0)

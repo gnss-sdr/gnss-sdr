@@ -25,6 +25,7 @@
 #include <uhd/types/device_addr.hpp>
 #include <volk/volk.h>
 #include <iostream>
+#include <stdexcept>
 #include <utility>
 
 #if USE_GLOG_AND_GFLAGS
@@ -273,19 +274,35 @@ UhdSignalSource::UhdSignalSource(const ConfigurationInterface* configuration,
 
     for (int i = 0; i < RF_channels_; i++)
         {
+            // valve_ and file_sink_ hold one entry per RF channel, empty where the channel has none
+            gnss_shared_ptr<Gnss_Sdr_Valve> valve;
+            gr::blocks::file_sink::sptr file_sink;
             if (samples_.at(i) != 0ULL)
                 {
                     LOG(INFO) << "RF_channel " << i << " Send STOP signal after " << samples_.at(i) << " samples";
-                    valve_.emplace_back(gnss_sdr_make_valve(item_size_, samples_.at(i), queue));
-                    DLOG(INFO) << "valve(" << valve_.at(i)->unique_id() << ")";
+                    valve = gnss_sdr_make_valve(item_size_, samples_.at(i), queue);
+                    DLOG(INFO) << "valve(" << valve->unique_id() << ")";
                 }
 
             if (dump_.at(i))
                 {
-                    LOG(INFO) << "RF_channel " << i << "Dumping output into file " << dump_filename_.at(i);
-                    file_sink_.push_back(gr::blocks::file_sink::make(item_size_, dump_filename_.at(i).c_str()));
-                    DLOG(INFO) << "file_sink(" << file_sink_.at(i)->unique_id() << ")";
+                    LOG(INFO) << "RF_channel " << i << " Dumping output into file " << dump_filename_.at(i);
+                    if (valve)
+                        {
+                            // the valve writes the dump, so that it is complete when the receiver stops
+                            if (!valve->dump_to_file(dump_filename_.at(i)))
+                                {
+                                    throw std::runtime_error("can't open file " + dump_filename_.at(i));
+                                }
+                        }
+                    else
+                        {
+                            file_sink = gr::blocks::file_sink::make(item_size_, dump_filename_.at(i).c_str());
+                            DLOG(INFO) << "file_sink(" << file_sink->unique_id() << ")";
+                        }
                 }
+            valve_.push_back(std::move(valve));
+            file_sink_.push_back(std::move(file_sink));
         }
     if (in_stream_ > 0)
         {
@@ -306,11 +323,6 @@ void UhdSignalSource::connect(gr::top_block_sptr top_block)
                 {
                     top_block->connect(uhd_source_, i, valve_.at(i), 0);
                     DLOG(INFO) << "connected usrp source to valve RF Channel " << i;
-                    if (dump_.at(i))
-                        {
-                            top_block->connect(valve_.at(i), 0, file_sink_.at(i), 0);
-                            DLOG(INFO) << "connected valve to file sink RF Channel " << i;
-                        }
                 }
             else
                 {
@@ -333,10 +345,6 @@ void UhdSignalSource::disconnect(gr::top_block_sptr top_block)
                 {
                     top_block->disconnect(uhd_source_, i, valve_.at(i), 0);
                     LOG(INFO) << "UHD source disconnected";
-                    if (dump_.at(i))
-                        {
-                            top_block->disconnect(valve_.at(i), 0, file_sink_.at(i), 0);
-                        }
                 }
             else
                 {

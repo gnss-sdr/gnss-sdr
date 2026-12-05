@@ -224,7 +224,8 @@ GSS6450FileSignalSource::GSS6450FileSignalSource(const ConfigurationInterface* c
                         {
                             const auto samples_available = static_cast<uint64_t>(floor(static_cast<double>(bytes_available) / (sample_size_byte * static_cast<double>(n_channels_))));
                             const auto samples_to_trim = static_cast<uint64_t>(ceil(0.002 * static_cast<double>(sampling_frequency_)));
-                            samples_to_process = samples_available > samples_to_trim ? samples_available - samples_to_trim : samples_available;
+                            // the valve needs samples after the last one to stop the receiver: nothing if the file is shorter than the tail
+                            samples_to_process = samples_available > samples_to_trim ? samples_available - samples_to_trim : 0;
                         }
                 }
             if (samples_ == 0)

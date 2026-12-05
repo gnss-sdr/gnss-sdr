@@ -22,6 +22,8 @@
 #include <boost/exception/diagnostic_information.hpp>
 #include <gnuradio/blocks/file_sink.h>
 #include <iostream>
+#include <stdexcept>
+#include <utility>
 
 #if USE_GLOG_AND_GFLAGS
 #include <glog/logging.h>
@@ -161,11 +163,20 @@ LimesdrSignalSource::LimesdrSignalSource(const ConfigurationInterface* configura
     if (samples_ != 0)
         {
             DLOG(INFO) << "Send STOP signal after " << samples_ << " samples";
-            valve_ = gnss_sdr_make_valve(item_size_, samples_, queue);
+            auto valve = gnss_sdr_make_valve(item_size_, samples_, queue);
+            if (dump_)
+                {
+                    // the valve writes the dump, so that it is complete when the receiver stops
+                    DLOG(INFO) << "Dumping output into file " << dump_filename_;
+                    if (!valve->dump_to_file(dump_filename_))
+                        {
+                            throw std::runtime_error("can't open file " + dump_filename_);
+                        }
+                }
+            valve_ = std::move(valve);
             DLOG(INFO) << "valve(" << valve_->unique_id() << ")";
         }
-
-    if (dump_)
+    else if (dump_)
         {
             DLOG(INFO) << "Dumping output into file " << dump_filename_;
             file_sink_ = gr::blocks::file_sink::make(item_size_, dump_filename_.c_str());
@@ -189,11 +200,6 @@ void LimesdrSignalSource::connect(gr::top_block_sptr top_block)
         {
             top_block->connect(limesdr_source_, 0, valve_, 0);
             DLOG(INFO) << "connected limesdr source to valve";
-            if (dump_)
-                {
-                    top_block->connect(valve_, 0, file_sink_, 0);
-                    DLOG(INFO) << "connected valve to file sink";
-                }
         }
     else
         {
@@ -211,10 +217,6 @@ void LimesdrSignalSource::disconnect(gr::top_block_sptr top_block)
     if (samples_ != 0)
         {
             top_block->disconnect(limesdr_source_, 0, valve_, 0);
-            if (dump_)
-                {
-                    top_block->disconnect(valve_, 0, file_sink_, 0);
-                }
         }
     else
         {

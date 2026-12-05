@@ -190,7 +190,7 @@ MultichannelFileSignalSource::MultichannelFileSignalSource(const ConfigurationIn
                     const double samples_available = floor(static_cast<double>(bytes_to_process) / static_cast<double>(item_size()) - ceil(0.002 * static_cast<double>(sampling_frequency_)));  // all the samples available in the file excluding at least the last 1 ms
                     if (samples_ == 0)
                         {
-                            samples_ = samples_available;
+                            samples_ = static_cast<uint64_t>(std::max(samples_available, 0.0));  // nothing if the file is shorter than the tail
                         }
                     else if (static_cast<double>(samples_) > samples_available)
                         {

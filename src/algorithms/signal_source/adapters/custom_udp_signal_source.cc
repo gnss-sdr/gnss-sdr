@@ -18,7 +18,8 @@
 #include "custom_udp_signal_source.h"
 #include "configuration_interface.h"
 #include "gnss_sdr_string_literals.h"
-#include <iostream>
+#include <stdexcept>
+#include <string>
 #include <utility>
 
 #if USE_GLOG_AND_GFLAGS
@@ -33,7 +34,7 @@ CustomUDPSignalSource::CustomUDPSignalSource(const ConfigurationInterface* confi
     const std::string& role,
     unsigned int in_stream,
     unsigned int out_stream,
-    Concurrent_Queue<pmt::pmt_t>* queue __attribute__((unused)))
+    Concurrent_Queue<pmt::pmt_t>* queue)
     : SignalSourceBase(configuration, role, "Custom_UDP_Signal_Source"s),
       item_size_(sizeof(gr_complex)),
       RF_channels_(configuration->property(role + ".RF_channels", 1)),
@@ -61,6 +62,11 @@ CustomUDPSignalSource::CustomUDPSignalSource(const ConfigurationInterface* confi
     const std::string sample_type = configuration->property(role + ".sample_type", default_sample_type);
     item_type_ = configuration->property(role + ".item_type", default_item_type);
 
+    if (channels_in_udp_ < RF_channels_)
+        {
+            throw std::invalid_argument(role + ".RF_channels=" + std::to_string(RF_channels_) + " is greater than " + role + ".channels_in_udp=" + std::to_string(channels_in_udp_));
+        }
+
     udp_gnss_rx_source_ = Gr_Complex_Ip_Packet_Source::make(std::move(capture_device),
         address,
         port,
@@ -68,19 +74,12 @@ CustomUDPSignalSource::CustomUDPSignalSource(const ConfigurationInterface* confi
         channels_in_udp_,
         sample_type,
         item_size_,
-        IQ_swap_);
+        IQ_swap_,
+        queue);
 
-    if (channels_in_udp_ >= RF_channels_)
+    for (int n = 0; n < channels_in_udp_; n++)
         {
-            for (int n = 0; n < channels_in_udp_; n++)
-                {
-                    null_sinks_.emplace_back(gr::blocks::null_sink::make(sizeof(gr_complex)));
-                }
-        }
-    else
-        {
-            std::cout << "Configuration error: RF_channels<channels_in_use\n";
-            exit(0);
+            null_sinks_.emplace_back(gr::blocks::null_sink::make(sizeof(gr_complex)));
         }
 
     if (dump_)

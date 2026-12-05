@@ -20,10 +20,15 @@
 #ifndef GNSS_SDR_GR_COMPLEX_IP_PACKET_SOURCE_H
 #define GNSS_SDR_GR_COMPLEX_IP_PACKET_SOURCE_H
 
+#include "concurrent_queue.h"
 #include "gnss_block_interface.h"
 #include <boost/thread.hpp>
 #include <gnuradio/sync_block.h>
+#include <pmt/pmt.h>
 #include <arpa/inet.h>
+#include <chrono>
+#include <condition_variable>
+#include <cstdint>
 #include <net/ethernet.h>
 #include <net/if.h>
 #include <netinet/if_ether.h>
@@ -49,7 +54,8 @@ public:
         int n_baseband_channels,
         const std::string &wire_sample_type,
         size_t item_size,
-        bool IQ_swap_);
+        bool IQ_swap_,
+        Concurrent_Queue<pmt::pmt_t> *queue);
     Gr_Complex_Ip_Packet_Source(std::string src_device,
         const std::string &origin_address,
         int udp_port,
@@ -57,7 +63,8 @@ public:
         int n_baseband_channels,
         const std::string &wire_sample_type,
         size_t item_size,
-        bool IQ_swap_);
+        bool IQ_swap_,
+        Concurrent_Queue<pmt::pmt_t> *queue);
     ~Gr_Complex_Ip_Packet_Source();
 
     // Called by gnuradio to enable drivers, etc for i/o devices.
@@ -65,6 +72,9 @@ public:
 
     // Called by gnuradio to disable drivers, etc for i/o devices.
     bool stop();
+
+    // Called by gnuradio to check the number of connected inputs and outputs.
+    bool check_topology(int ninputs, int noutputs);
 
     // Where all the action really happens
     int work(int noutput_items,
@@ -82,7 +92,17 @@ private:
      */
     bool open();
 
+    /*
+     * Ends the capture thread and closes the capture device and the UDP socket.
+     * It does nothing if they are not open.
+     */
+    void close_capture();
+
     boost::thread *d_pcap_thread;
+    Concurrent_Queue<pmt::pmt_t> *d_queue;
+    std::condition_variable_any d_fifo_has_samples;                // the capture thread tells work() that there is something to read
+    std::chrono::steady_clock::time_point d_next_overflow_report;  // dropped packets are told in the log once per second at most
+    uint64_t d_dropped_packets;                                    // packets dropped because the FIFO was full
     // boost::mutex d_mutex;
     struct sockaddr_in si_me{};
     std::string d_src_device;
@@ -92,11 +112,13 @@ private:
     int fifo_read_ptr;
     int fifo_write_ptr;
     int fifo_items;
+    int d_fifo_size;         // bytes of the FIFO in use: a whole number of demux steps, so the read pointer ends exactly at its end
+    int d_bytes_per_step;    // bytes taken from the FIFO in each demux step (one byte group for all the channels)
+    int d_samples_per_step;  // samples per channel made in each demux step
     int d_sock_raw;
     int d_udp_port;
     int d_n_baseband_channels;
     int d_wire_sample_type;
-    float d_bytes_per_sample;
     bool d_IQ_swap;
 };
 

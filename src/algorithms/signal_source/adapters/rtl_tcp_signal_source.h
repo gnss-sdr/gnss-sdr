@@ -64,7 +64,7 @@ public:
     gr::basic_block_sptr get_right_block() override;
 
 private:
-    void MakeBlock();
+    void MakeBlock(Concurrent_Queue<pmt::pmt_t>* queue);
 
     rtl_tcp_signal_source_c_sptr signal_source_;
 
@@ -85,7 +85,7 @@ private:
     int if_gain_;
     unsigned int in_stream_;
     unsigned int out_stream_;
-    int16_t port_;
+    uint16_t port_;
     bool AGC_enabled_;
     bool flip_iq_;
     bool dump_;

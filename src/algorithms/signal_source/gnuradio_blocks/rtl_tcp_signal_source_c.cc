@@ -17,10 +17,12 @@
  */
 
 #include "rtl_tcp_signal_source_c.h"
+#include "command_event.h"
 #include "rtl_tcp_commands.h"
 #include <boost/bind/bind.hpp>
 #include <boost/thread/thread.hpp>
 #include <map>
+#include <stdexcept>
 
 #if USE_GLOG_AND_GFLAGS
 #include <glog/logging.h>
@@ -40,17 +42,20 @@ enum
 
 rtl_tcp_signal_source_c_sptr rtl_tcp_make_signal_source_c(
     const std::string &address,
-    int16_t port,
+    uint16_t port,
+    Concurrent_Queue<pmt::pmt_t> *queue,
     bool flip_iq)
 {
     return rtl_tcp_signal_source_c_sptr(new rtl_tcp_signal_source_c(address,
         port,
+        queue,
         flip_iq));
 }
 
 
 rtl_tcp_signal_source_c::rtl_tcp_signal_source_c(const std::string &address,
-    int16_t port,
+    uint16_t port,
+    Concurrent_Queue<pmt::pmt_t> *queue,
     bool flip_iq)
     : gr::sync_block("rtl_tcp_signal_source_c",
           gr::io_signature::make(0, 0, 0),
@@ -58,6 +63,7 @@ rtl_tcp_signal_source_c::rtl_tcp_signal_source_c(const std::string &address,
       buffer_(RTL_TCP_BUFFER_SIZE),
       socket_(io_context_),
       data_(RTL_TCP_PAYLOAD_SIZE),
+      queue_(queue),
       unread_(0),
       flip_iq_(flip_iq)
 {
@@ -75,9 +81,9 @@ rtl_tcp_signal_source_c::rtl_tcp_signal_source_c(const std::string &address,
 #endif
     if (ec)
         {
-            std::cout << address << " is not an IP address\n";
-            LOG(ERROR) << address << " is not an IP address";
-            return;
+            const std::string msg = address + " is not an IP address";
+            LOG(ERROR) << msg;
+            throw std::runtime_error(msg);
         }
     ip::tcp::endpoint ep(addr, port);
 
@@ -106,11 +112,11 @@ rtl_tcp_signal_source_c::rtl_tcp_signal_source_c(const std::string &address,
     socket_.connect(ep, ec);  // NOLINT(bugprone-unused-return-value)
     if (ec)
         {
-            std::cout << "Failed to connect to " << addr << ":" << port
-                      << "(" << ec << ")\n";
-            LOG(ERROR) << "Failed to connect to " << addr << ":" << port
-                       << "(" << ec << ")";
-            return;
+            // Without a connection there are no samples and work() would wait
+            // for ever, so the block is not created and the receiver does not start.
+            const std::string msg = "Failed to connect to " + addr.to_string() + ":" + std::to_string(port) + " (" + ec.message() + ")";
+            LOG(ERROR) << msg;
+            throw std::runtime_error(msg);
         }
     std::cout << "Connected to " << addr << ":" << port << '\n';
     LOG(INFO) << "Connected to " << addr << ":" << port;
@@ -335,6 +341,15 @@ void rtl_tcp_signal_source_c::handle_read(const boost::system::error_code &ec,
 }
 
 
+// The connection is lost and no more samples will come. Without this message
+// the receiver would keep running with nothing to process.
+void rtl_tcp_signal_source_c::request_receiver_stop()
+{
+    LOG(WARNING) << "The connection to the rtl_tcp server is lost. Stopping the receiver.";
+    queue_->push(pmt::make_any(command_event_make(200, 0)));
+}
+
+
 int rtl_tcp_signal_source_c::work(int noutput_items,
     gr_vector_const_void_star & /*input_items*/,
     gr_vector_void_star &output_items)
@@ -343,6 +358,7 @@ int rtl_tcp_signal_source_c::work(int noutput_items,
     int i = 0;
     if (io_context_.stopped())
         {
+            request_receiver_stop();
             return -1;
         }
 
@@ -366,5 +382,10 @@ int rtl_tcp_signal_source_c::work(int noutput_items,
             }
     }
     not_full_.notify_one();
-    return i == 0 ? -1 : i;
+    if (i == 0)
+        {
+            request_receiver_stop();
+            return -1;
+        }
+    return i;
 }

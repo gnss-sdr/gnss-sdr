@@ -60,7 +60,7 @@ RtlTcpSignalSource::RtlTcpSignalSource(const ConfigurationInterface* configurati
 
     // rtl_tcp PARAMETERS
     const std::string default_address("127.0.0.1");
-    const int16_t default_port = 1234;
+    const uint16_t default_port = 1234;
     item_type_ = configuration->property(role + ".item_type", default_item_type);
     address_ = configuration->property(role + ".address", default_address);
     port_ = configuration->property(role + ".port", default_port);
@@ -73,7 +73,7 @@ RtlTcpSignalSource::RtlTcpSignalSource(const ConfigurationInterface* configurati
         {
             item_size_ = sizeof(gr_complex);
             // 1. Make the gr block
-            MakeBlock();
+            MakeBlock(queue);
 
             // 2 set sampling rate
             signal_source_->set_sample_rate(sample_rate_);
@@ -144,13 +144,13 @@ RtlTcpSignalSource::RtlTcpSignalSource(const ConfigurationInterface* configurati
 }
 
 
-void RtlTcpSignalSource::MakeBlock()
+void RtlTcpSignalSource::MakeBlock(Concurrent_Queue<pmt::pmt_t>* queue)
 {
     try
         {
             std::cout << "Connecting to " << address_ << ":" << port_ << '\n';
             LOG(INFO) << "Connecting to " << address_ << ":" << port_;
-            signal_source_ = rtl_tcp_make_signal_source_c(address_, port_, flip_iq_);
+            signal_source_ = rtl_tcp_make_signal_source_c(address_, port_, queue, flip_iq_);
         }
     catch (const boost::exception& e)
         {

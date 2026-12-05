@@ -24,6 +24,7 @@
 #ifndef GNSS_SDR_RTL_TCP_SIGNAL_SOURCE_C_H
 #define GNSS_SDR_RTL_TCP_SIGNAL_SOURCE_C_H
 
+#include "concurrent_queue.h"
 #include "gnss_block_interface.h"
 #include "rtl_tcp_dongle_info.h"
 #include <boost/array.hpp>
@@ -32,6 +33,7 @@
 #include <boost/thread/condition.hpp>
 #include <boost/thread/mutex.hpp>
 #include <gnuradio/sync_block.h>
+#include <pmt/pmt.h>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -55,7 +57,8 @@ using b_io_context = boost::asio::io_service;
 
 rtl_tcp_signal_source_c_sptr
 rtl_tcp_make_signal_source_c(const std::string &address,
-    int16_t port,
+    uint16_t port,
+    Concurrent_Queue<pmt::pmt_t> *queue,
     bool flip_iq = false);
 
 /*!
@@ -80,16 +83,21 @@ public:
 private:
     friend rtl_tcp_signal_source_c_sptr
     rtl_tcp_make_signal_source_c(const std::string &address,
-        int16_t port,
+        uint16_t port,
+        Concurrent_Queue<pmt::pmt_t> *queue,
         bool flip_iq);
 
     rtl_tcp_signal_source_c(const std::string &address,
-        int16_t port,
+        uint16_t port,
+        Concurrent_Queue<pmt::pmt_t> *queue,
         bool flip_iq);
 
     // async read callback
     void handle_read(const boost::system::error_code &ec,
         size_t bytes_transferred);
+
+    // tells the receiver to stop when the connection is lost
+    void request_receiver_stop();
 
     inline bool not_full() const
     {
@@ -116,6 +124,7 @@ private:
     std::vector<unsigned char> data_;
 
     Rtl_Tcp_Dongle_Info info_;
+    Concurrent_Queue<pmt::pmt_t> *queue_;
     size_t unread_;
     bool flip_iq_;
 };

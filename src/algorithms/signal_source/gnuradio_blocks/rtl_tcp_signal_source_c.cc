@@ -21,6 +21,7 @@
 #include "rtl_tcp_commands.h"
 #include <boost/bind/bind.hpp>
 #include <boost/thread/thread.hpp>
+#include <exception>
 #include <map>
 #include <stdexcept>
 
@@ -65,7 +66,8 @@ rtl_tcp_signal_source_c::rtl_tcp_signal_source_c(const std::string &address,
       data_(RTL_TCP_PAYLOAD_SIZE),
       queue_(queue),
       unread_(0),
-      flip_iq_(flip_iq)
+      flip_iq_(flip_iq),
+      stopping_(false)
 {
     boost::system::error_code ec;
 
@@ -151,7 +153,7 @@ rtl_tcp_signal_source_c::rtl_tcp_signal_source_c(const std::string &address,
         boost::bind(&rtl_tcp_signal_source_c::handle_read, this, _1, _2));  // NOLINT(modernize-avoid-bind)
 #endif
 
-    boost::thread(
+    io_thread_ = boost::thread(
 #if HAS_GENERIC_LAMBDA
         [ObjectPtr = &io_context_] { ObjectPtr->run(); });
 #else
@@ -160,12 +162,29 @@ rtl_tcp_signal_source_c::rtl_tcp_signal_source_c(const std::string &address,
 }
 
 
-rtl_tcp_signal_source_c::~rtl_tcp_signal_source_c()  // NOLINT(modernize-use-equals-default)
+rtl_tcp_signal_source_c::~rtl_tcp_signal_source_c()
 {
-    mutex_.unlock();
-    io_context_.stop();
-    not_empty_.notify_one();
-    not_full_.notify_one();
+    // The read thread uses the members of this object: it has to leave its
+    // waits and end before they are destroyed.
+    try
+        {
+            {
+                boost::mutex::scoped_lock lock(mutex_);
+                stopping_ = true;
+            }
+            io_context_.stop();
+            not_full_.notify_all();
+            not_empty_.notify_all();
+            if (io_thread_.joinable())
+                {
+                    const boost::this_thread::disable_interruption no_interruption;  // join() is an interruption point
+                    io_thread_.join();
+                }
+        }
+    catch (const std::exception &ex)
+        {
+            LOG(WARNING) << "Exception in the destructor of the RTL-TCP source block: " << ex.what();
+        }
 }
 
 
@@ -308,17 +327,21 @@ void rtl_tcp_signal_source_c::handle_read(const boost::system::error_code &ec,
                 // Unpack read data
                 boost::mutex::scoped_lock lock(mutex_);
                 not_full_.wait(lock,
-                    boost::bind(&rtl_tcp_signal_source_c::not_full, this));  // NOLINT(modernize-avoid-bind)
+                    boost::bind(&rtl_tcp_signal_source_c::not_full_or_stopping, this));  // NOLINT(modernize-avoid-bind)
 
                 for (size_t i = 0; i < bytes_transferred; i++)
                     {
-                        while (!not_full())
+                        while (!not_full_or_stopping())
                             {
                                 // uh-oh, buffer overflow
                                 // wait until there's space for more
                                 not_empty_.notify_one();  // needed?
                                 not_full_.wait(lock,
-                                    boost::bind(&rtl_tcp_signal_source_c::not_full, this));  // NOLINT(modernize-avoid-bind)
+                                    boost::bind(&rtl_tcp_signal_source_c::not_full_or_stopping, this));  // NOLINT(modernize-avoid-bind)
+                            }
+                        if (stopping_)
+                            {
+                                return;  // the block is being destroyed: no more reads
                             }
 
                         buffer_.push_front(lookup_[data_[i]]);

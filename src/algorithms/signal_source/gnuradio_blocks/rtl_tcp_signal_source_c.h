@@ -32,6 +32,7 @@
 #include <boost/circular_buffer.hpp>
 #include <boost/thread/condition.hpp>
 #include <boost/thread/mutex.hpp>
+#include <boost/thread/thread.hpp>
 #include <gnuradio/sync_block.h>
 #include <pmt/pmt.h>
 #include <cstdint>
@@ -109,6 +110,12 @@ private:
         return unread_ > 0 || io_context_.stopped();
     }
 
+    // what the read thread waits for: room in the buffer, or the end of the block
+    inline bool not_full_or_stopping() const
+    {
+        return stopping_ || not_full();
+    }
+
     boost::circular_buffer_space_optimized<float> buffer_;
     // producer-consumer helpers
     boost::mutex mutex_;
@@ -122,11 +129,13 @@ private:
     b_io_context io_context_;
     boost::asio::ip::tcp::socket socket_;
     std::vector<unsigned char> data_;
+    boost::thread io_thread_;  // runs io_context_, joined by the destructor
 
     Rtl_Tcp_Dongle_Info info_;
     Concurrent_Queue<pmt::pmt_t> *queue_;
     size_t unread_;
     bool flip_iq_;
+    bool stopping_;  // set by the destructor, protected by mutex_
 };
 
 

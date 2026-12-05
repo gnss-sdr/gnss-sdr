@@ -28,6 +28,7 @@
 #include <sys/select.h>
 #include <sys/stat.h>
 #include <system_error>
+#include <thread>
 #include <unistd.h>
 
 #if USE_GLOG_AND_GFLAGS
@@ -45,6 +46,12 @@ const int MAX_ITEMS_PER_CALL = 4096;
 // Time that a call to work() can take to gather them. GNU Radio cannot stop a
 // block that does not return from work().
 const int MAX_WAIT_MS = 100;
+
+// Time that a call to work() waits when it has nothing to deliver because
+// nobody has the FIFO open for writing. GNU Radio 3.7 calls again at once a
+// source that delivers nothing, which would keep a processor busy until a
+// writer comes; later versions wait up to 250 ms by themselves.
+const int NO_WRITER_WAIT_MS = 10;
 
 // Waits until there is something to read in the FIFO, for timeout_ms at most.
 // Returns false if it cannot wait.
@@ -206,8 +213,7 @@ int FifoReader::work(int noutput_items,
             const ssize_t bytes_read = ::read(fd_, buffer_.data() + available_bytes, wanted_bytes - available_bytes);
             if (bytes_read == 0)
                 {
-                    // End of file: nobody has the FIFO open for writing. GNU
-                    // Radio calls again in 250 ms if there is nothing to deliver.
+                    // End of file: nobody has the FIFO open for writing
                     end_of_stream = true;
                     break;
                 }
@@ -265,6 +271,11 @@ int FifoReader::work(int noutput_items,
     if (pending_bytes_ > 0 && used_bytes > 0)
         {
             std::memmove(buffer_.data(), buffer_.data() + used_bytes, pending_bytes_);
+        }
+
+    if (end_of_stream && samples == 0)
+        {
+            std::this_thread::sleep_for(std::chrono::milliseconds(NO_WRITER_WAIT_MS));
         }
 
     return static_cast<int>(samples);

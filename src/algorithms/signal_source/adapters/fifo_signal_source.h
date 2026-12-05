@@ -37,8 +37,7 @@ class ConfigurationInterface;
 //!
 //! This class supports the following properties:
 //!
-//!   .filename - the path to the input file
-//!             - may be overridden by the -signal_source or -s command-line arguments
+//!   .filename - the path to the FIFO
 //!
 //!   .sample_type - data type read out from the FIFO. default ishort ;
 //!                - note: not output format. that is always gr_complex

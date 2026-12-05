@@ -70,6 +70,7 @@ public:
      * \brief Writes the items of the first stream that pass through the valve
      * to a file, which is complete when the STOP message is sent. To be called
      * before the flowgraph starts. Returns false if the file cannot be opened.
+     * A write error is logged and ends the dump; the receiver goes on.
      */
     bool dump_to_file(const std::string& filename);
 
@@ -104,7 +105,12 @@ private:
         bool stop_flowgraph,
         int n_streams);
 
+    void write_dump(const void* items, uint64_t nitems);
+    void flush_dump();
+    void check_dump();
+
     std::ofstream d_dump_file;
+    std::string d_dump_filename;
     uint64_t d_nitems;
     uint64_t d_ncopied_items;
     Concurrent_Queue<pmt::pmt_t>* d_queue;

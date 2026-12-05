@@ -447,6 +447,10 @@ All notable changes to GNSS-SDR will be documented in this file.
   `SignalSource.enable_throttle_control=true` for the interleaved item types
   `ishort` and `ibyte`, which were played at half the rate set in
   `SignalSource.sampling_frequency`.
+- Fixed several defects in the file, RTL-TCP, UDP, FIFO and ZeroMQ signal
+  sources, among them receiver hangs, wrong sample counts and lost samples.
+  `Fifo_Signal_Source` now writes its dump to `SignalSource.dump_filename`,
+  without the `.bin` suffix.
 
 See the definitions of concepts and metrics at
 https://gnss-sdr.org/design-forces/

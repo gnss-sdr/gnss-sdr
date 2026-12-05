@@ -37,7 +37,9 @@
 //!   .vlen       - vector length of the input items (default 1, one item)
 //!                 this must match the size of the publisher!
 //!   .pass_tags  - boolean flag if tags should be propagated (default false)
-//!   .timeout_ms - receive timeout, in milliseconds (default 100)
+//!   .timeout_ms - receive timeout, in milliseconds (default 100). It cannot
+//!                 be negative, and it is the time that the receiver can take
+//!                 to stop while no samples arrive
 //!   .hwm        - ZMQ high water mark (default -1, ZMQ default)
 //!
 //!   .item_type - data type of the samples (default "gr_complex")

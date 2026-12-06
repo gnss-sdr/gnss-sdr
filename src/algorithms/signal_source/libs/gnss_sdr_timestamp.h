@@ -36,11 +36,20 @@
 
 class Gnss_Sdr_Timestamp;
 
+/*!
+ * \brief Makes a block that copies its input and attaches to it the time tags
+ * read from timestamp_file. Each record of the file holds the sample count
+ * from the beginning of the capture (uint64_t), the week number (int32_t) and
+ * the time of week in ms (int32_t). A sample is items_to_samples items of the
+ * stream, and items_to_skip is the number of items of the capture that come
+ * before the first one received by this block (those skipped in the file).
+ */
 gnss_shared_ptr<Gnss_Sdr_Timestamp> gnss_sdr_make_Timestamp(
     size_t sizeof_stream_item,
     std::string timestamp_file,
     double clock_offset_ms,
-    int items_to_samples);
+    int items_to_samples,
+    uint64_t items_to_skip = 0);
 
 
 class Gnss_Sdr_Timestamp : public gr::sync_block
@@ -56,14 +65,15 @@ private:
         size_t sizeof_stream_item,
         std::string timestamp_file,
         double clock_offset_ms,
-        int items_to_samples);
+        int items_to_samples,
+        uint64_t items_to_skip);
 
     Gnss_Sdr_Timestamp(size_t sizeof_stream_item,
         std::string timestamp_file,
         double clock_offset_ms,
-        int items_to_samples);
+        int items_to_samples,
+        uint64_t items_to_skip);
 
-    int64_t uint64diff(uint64_t first, uint64_t second);
     bool read_next_timetag();
     std::string d_timefile;
     std::fstream d_timefilestream;
@@ -72,8 +82,10 @@ private:
     double d_fraction_ms_offset;
     double d_integer_ms_offset;
     int d_items_to_samples;
+    uint64_t d_items_to_skip;
     uint64_t d_next_timetag_samplecount;
     bool d_get_next_timetag;
+    bool d_no_more_timetags;
 };
 
 

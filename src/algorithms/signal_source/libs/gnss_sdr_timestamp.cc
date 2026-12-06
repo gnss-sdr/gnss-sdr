@@ -23,12 +23,13 @@
 #include <algorithm>                // for min
 #include <cmath>
 #include <cstring>  // for memcpy
+#include <iostream>
 #include <memory>
 #include <utility>
 
 
 Gnss_Sdr_Timestamp::Gnss_Sdr_Timestamp(size_t sizeof_stream_item,
-    std::string timestamp_file, double clock_offset_ms, int items_to_samples)
+    std::string timestamp_file, double clock_offset_ms, int items_to_samples, uint64_t items_to_skip)
     : gr::sync_block("Timestamp",
           gr::io_signature::make(1, 20, sizeof_stream_item),
           gr::io_signature::make(1, 20, sizeof_stream_item)),
@@ -36,15 +37,17 @@ Gnss_Sdr_Timestamp::Gnss_Sdr_Timestamp(size_t sizeof_stream_item,
       d_clock_offset_ms(clock_offset_ms),
       d_fraction_ms_offset(modf(d_clock_offset_ms, &d_integer_ms_offset)),  // optional clockoffset parameter to convert UTC timestamps to GPS time in some receiver's configuration
       d_items_to_samples(items_to_samples),
+      d_items_to_skip(items_to_skip),
       d_next_timetag_samplecount(0),
-      d_get_next_timetag(true)
+      d_get_next_timetag(true),
+      d_no_more_timetags(false)
 {
 }
 
 
-gnss_shared_ptr<Gnss_Sdr_Timestamp> gnss_sdr_make_Timestamp(size_t sizeof_stream_item, std::string timestamp_file, double clock_offset_ms, int items_to_samples)
+gnss_shared_ptr<Gnss_Sdr_Timestamp> gnss_sdr_make_Timestamp(size_t sizeof_stream_item, std::string timestamp_file, double clock_offset_ms, int items_to_samples, uint64_t items_to_skip)
 {
-    gnss_shared_ptr<Gnss_Sdr_Timestamp> Timestamp_(new Gnss_Sdr_Timestamp(sizeof_stream_item, std::move(timestamp_file), clock_offset_ms, items_to_samples));
+    gnss_shared_ptr<Gnss_Sdr_Timestamp> Timestamp_(new Gnss_Sdr_Timestamp(sizeof_stream_item, std::move(timestamp_file), clock_offset_ms, items_to_samples, items_to_skip));
     return Timestamp_;
 }
 
@@ -86,44 +89,52 @@ bool Gnss_Sdr_Timestamp::start()
 }
 
 
-int64_t Gnss_Sdr_Timestamp::uint64diff(uint64_t first, uint64_t second)
-{
-    uint64_t abs_diff = (first > second) ? (first - second) : (second - first);
-    assert(abs_diff <= INT64_MAX);
-    return (first > second) ? static_cast<int64_t>(abs_diff) : -static_cast<int64_t>(abs_diff);
-}
-
-
 int Gnss_Sdr_Timestamp::work(int noutput_items,
     gr_vector_const_void_star& input_items,
     gr_vector_void_star& output_items)
 {
     // multichannel support
-    if (d_get_next_timetag == true)
-        {
-            if (read_next_timetag() == false)
-                {
-                    // std::cout << "End of TimeTag file reached!\n";
-                    // return 0;  // todo: find why return -1 does not stop gnss-sdr!
-                }
-            d_get_next_timetag = false;
-        }
     for (size_t ch = 0; ch < output_items.size(); ch++)
         {
             std::memcpy(output_items[ch], input_items[ch], noutput_items * input_signature()->sizeof_stream_item(ch));
-            int64_t diff_samplecount = uint64diff(this->nitems_written(ch), d_next_timetag_samplecount * d_items_to_samples);
-            // std::cout << "diff_samplecount: " << diff_samplecount << ", noutput_items: " << noutput_items << "\n";
-            if (diff_samplecount <= noutput_items && std::labs(diff_samplecount) <= noutput_items)
+        }
+
+    // Position in the capture of the items of this call (all the channels carry
+    // the same number of items). A time tag is attached to its own item, so
+    // every record that falls in this call is delivered, whatever their spacing.
+    const uint64_t first_item = d_items_to_skip + this->nitems_written(0);
+    const uint64_t end_item = first_item + static_cast<uint64_t>(noutput_items);
+    while (d_no_more_timetags == false)
+        {
+            if (d_get_next_timetag == true)
                 {
-                    const std::shared_ptr<GnssTime> tmp_obj = std::make_shared<GnssTime>(GnssTime());
-                    tmp_obj->tow_ms = next_timetag.tow_ms + static_cast<int>(d_integer_ms_offset);
-                    tmp_obj->week = next_timetag.week;
-                    tmp_obj->tow_ms_fraction = d_fraction_ms_offset;
-                    tmp_obj->rx_time = 0;
-                    add_item_tag(ch, this->nitems_written(ch) - diff_samplecount, pmt::mp("timetag"), pmt::make_any(tmp_obj));
-                    // std::cout << "[" << this->nitems_written(ch) - diff_samplecount << "] Sent TimeTag SC: " << d_next_timetag_samplecount * bytes_to_samples << ", Week: " << next_timetag.week << ", TOW: " << next_timetag.tow_ms << " [ms] \n";
-                    d_get_next_timetag = true;
+                    if (read_next_timetag() == false)
+                        {
+                            // End of the time tag file, or no file at all
+                            d_no_more_timetags = true;
+                            break;
+                        }
+                    d_get_next_timetag = false;
                 }
+            const uint64_t timetag_item = d_next_timetag_samplecount * static_cast<uint64_t>(d_items_to_samples);
+            if (timetag_item >= end_item)
+                {
+                    break;  // it belongs to a later call
+                }
+            if (timetag_item >= first_item)
+                {
+                    for (size_t ch = 0; ch < output_items.size(); ch++)
+                        {
+                            const std::shared_ptr<GnssTime> tmp_obj = std::make_shared<GnssTime>(GnssTime());
+                            tmp_obj->tow_ms = next_timetag.tow_ms + static_cast<int>(d_integer_ms_offset);
+                            tmp_obj->week = next_timetag.week;
+                            tmp_obj->tow_ms_fraction = d_fraction_ms_offset;
+                            tmp_obj->rx_time = 0;
+                            add_item_tag(ch, timetag_item - d_items_to_skip, pmt::mp("timetag"), pmt::make_any(tmp_obj));
+                        }
+                }
+            // A time tag before first_item belongs to an item that was skipped: it is dropped
+            d_get_next_timetag = true;
         }
 
     return noutput_items;

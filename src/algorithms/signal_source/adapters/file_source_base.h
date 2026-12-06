@@ -98,6 +98,9 @@ public:
     uint64_t samples() const;
 
 protected:
+    //! The size of the header of the file, in items. It is part of samplesToSkip()
+    uint64_t header_size() const;
+
     //! \brief Constructor
     //!
     //! Subclasses may want to assert default item types that are appropriate to the specific file

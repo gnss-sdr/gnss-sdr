@@ -68,6 +68,9 @@ void FileTimestampSignalSource::create_file_source_hook()
 {
     int source_items_to_samples = 1;
     bool is_complex = false;
+    // The time tags count from the beginning of the capture: items of the file
+    // that seconds_to_skip leaves behind
+    const uint64_t items_to_skip = samplesToSkip() - header_size();
 
     if (item_type() == "ibyte")
         {
@@ -98,7 +101,8 @@ void FileTimestampSignalSource::create_file_source_hook()
                 std::get<0>(itemTypeToSize()),
                 timestamp_file_,
                 timestamp_clock_offset_ms_,
-                source_items_to_samples * 2);
+                source_items_to_samples * 2,
+                items_to_skip);
         }
     else
         {
@@ -107,7 +111,8 @@ void FileTimestampSignalSource::create_file_source_hook()
                 std::get<0>(itemTypeToSize()),
                 timestamp_file_,
                 timestamp_clock_offset_ms_,
-                source_items_to_samples);
+                source_items_to_samples,
+                items_to_skip);
         }
     DLOG(INFO) << "timestamp_block_(" << timestamp_block_->unique_id() << ")";
 }

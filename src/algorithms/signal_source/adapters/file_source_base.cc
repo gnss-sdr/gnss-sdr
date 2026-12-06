@@ -335,6 +335,12 @@ int64_t FileSourceBase::sampling_frequency() const
 }
 
 
+uint64_t FileSourceBase::header_size() const
+{
+    return header_size_;
+}
+
+
 uint64_t FileSourceBase::samples() const
 {
     return samples_;

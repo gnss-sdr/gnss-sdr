@@ -69,6 +69,8 @@ public:
     gr::basic_block_sptr get_right_block(int RF_channel) override;
 
 private:
+    bool channel_is_delayed(int RF_channel) const;
+
     unsigned int in_stream_;
     unsigned int out_stream_;
     gr::block_sptr ad936x_iio_source;

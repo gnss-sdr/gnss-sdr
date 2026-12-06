@@ -1,9 +1,8 @@
 /*!
  * \file unpack_byte_4bit_samples.cc
  *
- * \brief Unpacks byte samples to 4 bits samples.
- *     Packing Order
- *     Packing order in Nibble I0 I1 I2 I3 I0 I1 I2 I3
+ * \brief Unpacks complex samples of 4 bits per component, packed one sample
+ * per byte, to shorts. See unpack_byte_4bit_samples.h for the format.
  * \author Javier Arribas jarribas (at) cttc.es
  * -----------------------------------------------------------------------------
  *
@@ -18,6 +17,7 @@
 
 #include "unpack_byte_4bit_samples.h"
 #include <gnuradio/io_signature.h>
+#include <cstdint>
 
 unpack_byte_4bit_samples_sptr make_unpack_byte_4bit_samples()
 {

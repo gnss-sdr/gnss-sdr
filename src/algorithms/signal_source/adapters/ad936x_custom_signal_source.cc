@@ -22,6 +22,7 @@
 #include "gnss_sdr_valve.h"
 #include <boost/exception/diagnostic_information.hpp>
 #include <gnuradio/blocks/file_sink.h>
+#include <cmath>
 #include <iostream>
 
 #if USE_GLOG_AND_GFLAGS
@@ -69,7 +70,9 @@ Ad936xCustomSignalSource::Ad936xCustomSignalSource(const ConfigurationInterface*
       lo_attenuation_db_(configuration->property(role + ".lo_attenuation_db", 6.0)),
       high_side_lo_(configuration->property(role + ".high_side_lo", false)),
       tx_lo_channel_(configuration->property(role + ".tx_lo_channel", 1)),
-      rx0_to_rx1_delay_ns_(configuration->property(role + ".rx0_to_rx1_delay_ns", 0.0))
+      rx0_to_rx1_delay_ns_(configuration->property(role + ".rx0_to_rx1_delay_ns", 0.0)),
+      delay_enabled(false),
+      apply_delay_on_rx0(false)
 {
     if (item_type_ == "gr_complex")
         {
@@ -83,6 +86,11 @@ Ad936xCustomSignalSource::Ad936xCustomSignalSource(const ConfigurationInterface*
             if (ssize_ == 12)  // default original FPGA DMA firmware
                 {
                     ssize_ = 16;  // set to 16 bits and do not try to change sample size
+                }
+            else if (ssize_ != 16 && ssize_ != 8 && ssize_ != 4 && ssize_ != 2)
+                {
+                    LOG(WARNING) << role << ".ssize=" << ssize_ << " is not supported (valid values are 2, 4, 8, 12 and 16). Using 16 bits per sample.";
+                    ssize_ = 16;
                 }
 
             ad936x_iio_source = ad936x_iio_make_source_sptr(
@@ -120,8 +128,8 @@ Ad936xCustomSignalSource::Ad936xCustomSignalSource(const ConfigurationInterface*
             int delay_samples = 0;
             if (n_channels == 2 && rx0_to_rx1_delay_ns_ != 0.0)
                 {
-                    double ts = 1.0 / static_cast<double>(sample_rate_);
-                    delay_samples = std::round(ts * rx0_to_rx1_delay_ns_ * 1e-9);
+                    // delay in seconds times samples per second
+                    delay_samples = static_cast<int>(std::round(rx0_to_rx1_delay_ns_ * 1e-9 * static_cast<double>(sample_rate_)));
                     if (delay_samples != 0)
                         {
                             delay_enabled = true;
@@ -202,7 +210,7 @@ Ad936xCustomSignalSource::Ad936xCustomSignalSource(const ConfigurationInterface*
         {
             for (int n = 0; n < n_channels; n++)
                 {
-                    DLOG(INFO) << "Dumping output into file " << (dump_filename_ + "c_h" + std::to_string(n) + ".bin");
+                    DLOG(INFO) << "Dumping output into file " << (dump_filename_ + "_ch" + std::to_string(n) + ".bin");
                     sink_.emplace_back(gr::blocks::file_sink::make(item_size_, (dump_filename_ + "_ch" + std::to_string(n) + ".bin").c_str()));
                 }
         }
@@ -363,7 +371,7 @@ void Ad936xCustomSignalSource::connect(gr::top_block_sptr top_block)
                     top_block->connect(ad936x_iio_source, n, unpack_short_byte.at(n), 0);
                     top_block->connect(unpack_short_byte.at(n), 0, unpack_byte_twobits.at(n), 0);
                     top_block->connect(unpack_byte_twobits.at(n), 0, gr_interleaved_short_to_complex_.at(n), 0);
-                    DLOG(INFO) << "connected ad936x_iio_source source to unpack_byte_fourbits for channel " << n;
+                    DLOG(INFO) << "connected ad936x_iio_source source to unpack_byte_twobits for channel " << n;
 
                     if (delay_enabled == true)
                         {
@@ -462,11 +470,6 @@ void Ad936xCustomSignalSource::disconnect(gr::top_block_sptr top_block)
                 {
                     top_block->disconnect(ad936x_iio_source, n, gr_interleaved_short_to_complex_.at(n), 0);
                     DLOG(INFO) << "disconnect ad936x_iio_source source to gr_interleaved_short_to_complex for channel " << n;
-                    if (dump_)
-                        {
-                            top_block->disconnect(gr_interleaved_short_to_complex_.at(n), 0, sink_.at(n), 0);
-                            DLOG(INFO) << "disconnect source to file sink";
-                        }
                 }
             else if (ssize_ == 8)
                 {
@@ -474,11 +477,6 @@ void Ad936xCustomSignalSource::disconnect(gr::top_block_sptr top_block)
                     top_block->disconnect(unpack_short_byte.at(n), 0, gr_char_to_short_.at(n), 0);
                     top_block->disconnect(gr_char_to_short_.at(n), 0, gr_interleaved_short_to_complex_.at(n), 0);
                     DLOG(INFO) << "disconnect ad936x_iio_source source to gr_interleaved_short_to_complex_ for channel " << n;
-                    if (dump_)
-                        {
-                            top_block->disconnect(gr_interleaved_short_to_complex_.at(n), 0, sink_.at(n), 0);
-                            DLOG(INFO) << "connected source to file sink";
-                        }
                 }
             else if (ssize_ == 4)
                 {
@@ -486,29 +484,35 @@ void Ad936xCustomSignalSource::disconnect(gr::top_block_sptr top_block)
                     top_block->disconnect(unpack_short_byte.at(n), 0, unpack_byte_fourbits.at(n), 0);
                     top_block->disconnect(unpack_byte_fourbits.at(n), 0, gr_interleaved_short_to_complex_.at(n), 0);
                     DLOG(INFO) << "disconnect ad936x_iio_source source to unpack_byte_fourbits for channel " << n;
-                    if (dump_)
-                        {
-                            top_block->disconnect(gr_interleaved_short_to_complex_.at(n), 0, sink_.at(n), 0);
-                            DLOG(INFO) << "disconnect source to file sink";
-                        }
                 }
             else if (ssize_ == 2)
                 {
                     top_block->disconnect(ad936x_iio_source, n, unpack_short_byte.at(n), 0);
                     top_block->disconnect(unpack_short_byte.at(n), 0, unpack_byte_twobits.at(n), 0);
                     top_block->disconnect(unpack_byte_twobits.at(n), 0, gr_interleaved_short_to_complex_.at(n), 0);
-                    DLOG(INFO) << "disconnect ad936x_iio_source source to unpack_byte_fourbits for channel " << n;
-                    if (dump_)
-                        {
-                            top_block->disconnect(gr_interleaved_short_to_complex_.at(n), 0, sink_.at(n), 0);
-                            DLOG(INFO) << "disconnect source to file sink";
-                        }
+                    DLOG(INFO) << "disconnect ad936x_iio_source source to unpack_byte_twobits for channel " << n;
                 }
             else
                 {
                     top_block->disconnect(ad936x_iio_source, n, gr_interleaved_short_to_complex_.at(n), 0);
                     DLOG(INFO) << "disconnect ad936x_iio_source source to gr_interleaved_short_to_complex for channel " << n;
-                    if (dump_)
+                }
+
+            // The delay block and the file sink are connected in the same way for every sample size
+            const bool delayed = channel_is_delayed(n);
+            if (delayed)
+                {
+                    top_block->disconnect(gr_interleaved_short_to_complex_.at(n), 0, gr_delay, 0);
+                    DLOG(INFO) << "disconnect gr_interleaved_short_to_complex to gr_delay for channel " << n;
+                }
+            if (dump_)
+                {
+                    if (delayed)
+                        {
+                            top_block->disconnect(gr_delay, 0, sink_.at(n), 0);
+                            DLOG(INFO) << "disconnect delayed source to file sink";
+                        }
+                    else
                         {
                             top_block->disconnect(gr_interleaved_short_to_complex_.at(n), 0, sink_.at(n), 0);
                             DLOG(INFO) << "disconnect source to file sink";
@@ -527,29 +531,22 @@ gr::basic_block_sptr Ad936xCustomSignalSource::get_left_block()
 
 gr::basic_block_sptr Ad936xCustomSignalSource::get_right_block()
 {
-    return gr_interleaved_short_to_complex_.at(0);
+    return get_right_block(0);
 }
 
 
 gr::basic_block_sptr Ad936xCustomSignalSource::get_right_block(int RF_channel)
 {
-    if (delay_enabled == true)
+    if (channel_is_delayed(RF_channel))
         {
-            if (RF_channel == 0 && apply_delay_on_rx0 == true)
-                {
-                    return gr_delay;
-                }
-            else if (RF_channel == 1 && apply_delay_on_rx0 == false)
-                {
-                    return gr_delay;
-                }
-            else
-                {
-                    return gr_interleaved_short_to_complex_.at(RF_channel);
-                }
+            return gr_delay;
         }
-    else
-        {
-            return gr_interleaved_short_to_complex_.at(RF_channel);
-        }
+    return gr_interleaved_short_to_complex_.at(RF_channel);
+}
+
+
+bool Ad936xCustomSignalSource::channel_is_delayed(int RF_channel) const
+{
+    // the delay block, if any, is in rx0 or in rx1
+    return delay_enabled && ((RF_channel == 0 && apply_delay_on_rx0) || (RF_channel == 1 && !apply_delay_on_rx0));
 }

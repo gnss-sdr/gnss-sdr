@@ -636,17 +636,19 @@ gr::blocks::file_sink::sptr FileSourceBase::create_sink()
     return sink_;
 }
 
+
 SensorDataSource::sptr FileSourceBase::create_sensor_data_source()
 {
     if (sensor_data_source_configuration_.is_enabled())
         {
-            if (is_complex_)
+            const size_t sensor_item_size = source_item_size();
+            if (is_complex_ && (sensor_item_size == item_size_))
                 {
                     sensor_data_source_configuration_.set_items_per_sample(2);
                 }
             sensor_data_source_ = gnss_make_shared<SensorDataSource>(
                 sensor_data_source_configuration_,
-                gr::io_signature::make(1, 1, item_size_));
+                gr::io_signature::make(1, 1, sensor_item_size));
             DLOG(INFO) << "sensor_data_source(" << sensor_data_source_->unique_id() << ")";
         }
     return sensor_data_source_;

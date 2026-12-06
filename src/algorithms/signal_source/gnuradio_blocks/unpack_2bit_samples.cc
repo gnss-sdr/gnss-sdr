@@ -18,66 +18,13 @@
 
 #include "unpack_2bit_samples.h"
 #include <gnuradio/io_signature.h>
+#include <utility>  // for std::swap
 
-struct byte_2bit_struct
+namespace
 {
-    signed sample_0 : 2;  // <- 2 bits wide only
-    signed sample_1 : 2;  // <- 2 bits wide only
-    signed sample_2 : 2;  // <- 2 bits wide only
-    signed sample_3 : 2;  // <- 2 bits wide only
-};
-
-
-union byte_and_samples
-{
-    int8_t byte;
-    byte_2bit_struct samples;
-};
-
-
-bool systemIsBigEndian()
-{
-    union
-    {
-        uint32_t i;
-        char c[4];
-    } test_int = {0x01020304};
-
-    return test_int.c[0] == 1;
-}
-
-
-bool systemBytesAreBigEndian()
-{
-    byte_and_samples b{};
-    b.byte = static_cast<int8_t>(0x01);
-    if (*reinterpret_cast<char *>(&b.byte) == 1)
-        {
-            return false;
-        }
-
-    return true;
-}
-
-
-void swapEndianness(int8_t const *in, std::vector<int8_t> &out, size_t item_size, unsigned int ninput_items)
-{
-    unsigned int i;
-    unsigned int j = 0;
-    int k = 0;
-    int l = 0;
-    size_t skip = item_size - 1;
-
-    for (i = 0; i < ninput_items; ++i)
-        {
-            k = static_cast<int>(j + skip);
-            l = static_cast<int>(j);
-            while (k >= l)
-                {
-                    out[j++] = in[k--];
-                }
-        }
-}
+// Value of the two bits b1 b0 of a sample: 00 -> +1, 01 -> +3, 10 -> -3, 11 -> -1
+const std::array<int8_t, 4> TWO_BIT_VALUES = {{1, 3, -3, -1}};
+}  // namespace
 
 
 unpack_2bit_samples_sptr make_unpack_2bit_samples(bool big_endian_bytes,
@@ -101,22 +48,33 @@ unpack_2bit_samples::unpack_2bit_samples(bool big_endian_bytes,
           gr::io_signature::make(1, 1, item_size),
           gr::io_signature::make(1, 1, sizeof(char)),
           4 * item_size),  // we make 4 bytes out for every byte in
+      samples_of_byte_(),
       item_size_(item_size),
-      big_endian_bytes_(big_endian_bytes),
-      big_endian_items_(big_endian_items),
-      swap_endian_items_(false),
-      reverse_interleaving_(reverse_interleaving)
+      // The input is the stream of bytes of the file, whatever the endianness
+      // of this machine: the bytes of a big-endian item are taken in reverse
+      // order, so that its least significant byte comes first.
+      swap_endian_items_((item_size > 1) && big_endian_items)
 {
-    bool big_endian_system = systemIsBigEndian();
-
-    // Only swap the item bytes if the item size > 1 byte and the system
-    // endianness is not the same as the item endianness:
-    swap_endian_items_ = (item_size_ > 1) &&
-                         (big_endian_system != big_endian_items);
-
-    bool big_endian_bytes_system = systemBytesAreBigEndian();
-
-    swap_endian_bytes_ = (big_endian_bytes_system != big_endian_bytes_);
+    // Position in the byte of the four samples, in output order. Big endian:
+    // the most significant two bits are the first sample.
+    std::array<unsigned int, 4> shift = {{0, 2, 4, 6}};
+    if (big_endian_bytes)
+        {
+            shift = {{6, 4, 2, 0}};
+        }
+    if (reverse_interleaving)
+        {
+            // the second sample of each pair goes first
+            std::swap(shift[0], shift[1]);
+            std::swap(shift[2], shift[3]);
+        }
+    for (size_t byte = 0; byte < samples_of_byte_.size(); ++byte)
+        {
+            for (size_t k = 0; k < shift.size(); ++k)
+                {
+                    samples_of_byte_[byte][k] = TWO_BIT_VALUES[(byte >> shift[k]) & 0x03U];
+                }
+        }
 }
 
 
@@ -124,85 +82,38 @@ int unpack_2bit_samples::work(int noutput_items,
     gr_vector_const_void_star &input_items,
     gr_vector_void_star &output_items)
 {
-    auto const *in = reinterpret_cast<signed char const *>(input_items[0]);
+    auto const *in = reinterpret_cast<uint8_t const *>(input_items[0]);
     auto *out = reinterpret_cast<int8_t *>(output_items[0]);
 
-    size_t ninput_bytes = noutput_items / 4;
-    size_t ninput_items = ninput_bytes / item_size_;
+    const size_t ninput_bytes = static_cast<size_t>(noutput_items) / 4;
+    size_t n = 0;
 
-    // Handle endian swap if needed
     if (swap_endian_items_)
         {
-            work_buffer_ = std::vector<int8_t>(ninput_bytes);
-            swapEndianness(in, work_buffer_, item_size_, ninput_items);
-
-            in = const_cast<signed char const *>(&work_buffer_[0]);
-        }
-
-    // Here the in pointer can be interpreted as a stream of bytes to be
-    // converted. But we now have two possibilities:
-    // 1) The samples in a byte are in big endian order
-    // 2) The samples in a byte are in little endian order
-
-    byte_and_samples raw_byte{};
-    int n = 0;
-
-    if (!reverse_interleaving_)
-        {
-            if (swap_endian_bytes_)
+            const size_t ninput_items = ninput_bytes / item_size_;
+            for (size_t i = 0; i < ninput_items; ++i)
                 {
-                    for (size_t i = 0; i < ninput_bytes; ++i)
+                    // from the last byte of the item to the first one
+                    for (size_t k = item_size_; k > 0; --k)
                         {
-                            // Read packed input sample (1 byte = 4 samples)
-                            raw_byte.byte = in[i];
-
-                            out[n++] = static_cast<int8_t>(2 * raw_byte.samples.sample_3 + 1);
-                            out[n++] = static_cast<int8_t>(2 * raw_byte.samples.sample_2 + 1);
-                            out[n++] = static_cast<int8_t>(2 * raw_byte.samples.sample_1 + 1);
-                            out[n++] = static_cast<int8_t>(2 * raw_byte.samples.sample_0 + 1);
-                        }
-                }
-            else
-                {
-                    for (size_t i = 0; i < ninput_bytes; ++i)
-                        {
-                            // Read packed input sample (1 byte = 4 samples)
-                            raw_byte.byte = in[i];
-
-                            out[n++] = static_cast<int8_t>(2 * raw_byte.samples.sample_0 + 1);
-                            out[n++] = static_cast<int8_t>(2 * raw_byte.samples.sample_1 + 1);
-                            out[n++] = static_cast<int8_t>(2 * raw_byte.samples.sample_2 + 1);
-                            out[n++] = static_cast<int8_t>(2 * raw_byte.samples.sample_3 + 1);
+                            const auto &samples = samples_of_byte_[in[i * item_size_ + k - 1]];
+                            out[n++] = samples[0];
+                            out[n++] = samples[1];
+                            out[n++] = samples[2];
+                            out[n++] = samples[3];
                         }
                 }
         }
     else
         {
-            if (swap_endian_bytes_)
+            for (size_t i = 0; i < ninput_bytes; ++i)
                 {
-                    for (size_t i = 0; i < ninput_bytes; ++i)
-                        {
-                            // Read packed input sample (1 byte = 4 samples)
-                            raw_byte.byte = in[i];
-
-                            out[n++] = static_cast<int8_t>(2 * raw_byte.samples.sample_2 + 1);
-                            out[n++] = static_cast<int8_t>(2 * raw_byte.samples.sample_3 + 1);
-                            out[n++] = static_cast<int8_t>(2 * raw_byte.samples.sample_0 + 1);
-                            out[n++] = static_cast<int8_t>(2 * raw_byte.samples.sample_1 + 1);
-                        }
-                }
-            else
-                {
-                    for (size_t i = 0; i < ninput_bytes; ++i)
-                        {
-                            // Read packed input sample (1 byte = 4 samples)
-                            raw_byte.byte = in[i];
-
-                            out[n++] = static_cast<int8_t>(2 * raw_byte.samples.sample_1 + 1);
-                            out[n++] = static_cast<int8_t>(2 * raw_byte.samples.sample_0 + 1);
-                            out[n++] = static_cast<int8_t>(2 * raw_byte.samples.sample_3 + 1);
-                            out[n++] = static_cast<int8_t>(2 * raw_byte.samples.sample_2 + 1);
-                        }
+                    // Read packed input sample (1 byte = 4 samples)
+                    const auto &samples = samples_of_byte_[in[i]];
+                    out[n++] = samples[0];
+                    out[n++] = samples[1];
+                    out[n++] = samples[2];
+                    out[n++] = samples[3];
                 }
         }
 

@@ -14,14 +14,18 @@
  *
  *  Within a byte the two possibilities look like this:
  *    7       6       5       4       3       2       1       0     : Bit number
- *  x_n,1   x_n,0  x_n+1,1 x_n+1,0 x_n+2,1 x_n+2,0 x_n+3,1 x_n+3,0  : Little endian
- * x_n+3,1 x_n+3,0 x_n+2,1 x_n+2,0 x_n+1,0 x_n+1,0  x_n,1   x_n, 0  : Big Endian
+ *  x_n,1   x_n,0  x_n+1,1 x_n+1,0 x_n+2,1 x_n+2,0 x_n+3,1 x_n+3,0  : Big endian
+ * x_n+3,1 x_n+3,0 x_n+2,1 x_n+2,0 x_n+1,1 x_n+1,0  x_n,1   x_n,0   : Little endian
  *
- *  For a short (uint16_t) the bytes are either transmitted as follows:
+ *  For a short (uint16_t) the first samples are in its least significant
+ *  byte, so the two bytes are found in the file as follows:
  *
- *   1       0         : Byte number
- * Byte_n   Byte_n+1   : Little endian
- * Byte_n+1 Byte_n     : Bit endian
+ *   First    Second     : Position in the file
+ * Byte_n   Byte_n+1     : Little endian
+ * Byte_n+1 Byte_n       : Big endian
+ *
+ *  The input is taken as the stream of bytes of the file, so the result does
+ *  not depend on the endianness of the machine.
  *
  *  The two bit values are assumed to have the following mapping:
  *
@@ -57,8 +61,9 @@
 
 #include "gnss_block_interface.h"
 #include <gnuradio/sync_interpolator.h>
+#include <array>
+#include <cstddef>
 #include <cstdint>
-#include <vector>
 
 /** \addtogroup Signal_Source
  * \{ */
@@ -78,8 +83,8 @@ unpack_2bit_samples_sptr make_unpack_2bit_samples(
 
 /*!
  * \brief This class takes 2 bit samples that have been packed into bytes or
- * shorts as input and generates a byte for each sample. It generates eight
- * times as much data as is input (every two bits become 16 bits)
+ * shorts as input and generates a byte for each sample. It generates four
+ * times as much data as is input (every two bits become 8 bits)
  */
 class unpack_2bit_samples : public gr::sync_interpolator
 {
@@ -102,13 +107,9 @@ private:
         bool big_endian_items,
         bool reverse_interleaving);
 
-    std::vector<int8_t> work_buffer_;
+    std::array<std::array<int8_t, 4>, 256> samples_of_byte_;  // the four samples of each byte value, in output order
     size_t item_size_;
-    bool big_endian_bytes_;
-    bool big_endian_items_;
     bool swap_endian_items_;
-    bool swap_endian_bytes_;
-    bool reverse_interleaving_;
 };
 
 

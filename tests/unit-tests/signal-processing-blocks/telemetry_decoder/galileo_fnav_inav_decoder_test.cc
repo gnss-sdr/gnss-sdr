@@ -16,7 +16,9 @@
  * -----------------------------------------------------------------------------
  */
 
+#include "Galileo_CNAV.h"
 #include "galileo_fnav_message.h"
+#include "galileo_has_page.h"
 #include "galileo_inav_message.h"
 #include "galileo_telemetry_decoder_gs.h"
 #include "gnss_sdr_make_unique.h"  // for std::make_unique in C++11
@@ -29,6 +31,7 @@
 #include <gnuradio/sync_block.h>
 #include <gnuradio/top_block.h>
 #include <gtest/gtest.h>
+#include <pmt/pmt.h>
 #include <algorithm>  // for copy
 #include <array>
 #include <atomic>
@@ -38,11 +41,26 @@
 #include <cstdint>
 #include <exception>
 #include <iterator>  // for std::back_inserter
+#include <memory>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <unistd.h>
 #include <utility>
 #include <vector>
+
+#if HAS_GENERIC_LAMBDA
+#else
+#include <boost/bind/bind.hpp>
+#endif
+
+#if PMT_USES_BOOST_ANY
+#include <boost/any.hpp>
+namespace wht = boost;
+#else
+#include <any>
+namespace wht = std;
+#endif
 
 
 namespace
@@ -53,12 +71,13 @@ constexpr uint64_t FNAV_TEST_SAMPLES_PER_SYMBOL = 20;
 class GalileoFnavTestSource : public gr::sync_block
 {
 public:
-    explicit GalileoFnavTestSource(const std::vector<float>& symbols, const std::string& signal = "5X")
+    explicit GalileoFnavTestSource(const std::vector<float>& symbols, const std::string& signal = "5X", int64_t fs = 1000)
         : gr::sync_block("galileo_fnav_test_source",
               gr::io_signature::make(0, 0, 0),
               gr::io_signature::make(1, 1, sizeof(Gnss_Synchro))),
           d_symbols(symbols),
-          d_signal(signal)
+          d_signal(signal),
+          d_fs(fs)
     {
     }
 
@@ -79,10 +98,10 @@ public:
                 out[i].PRN = 1;
                 out[i].Prompt_I = d_symbols[d_offset++];
                 out[i].CN0_dB_hz = 50.0;
-                out[i].fs = 1000;
+                out[i].fs = d_fs;
                 out[i].Tracking_sample_counter = d_offset * FNAV_TEST_SAMPLES_PER_SYMBOL;
                 out[i].Flag_valid_symbol_output = true;
-                out[i].correlation_length_ms = d_signal == "1B" ? 4 : 20;
+                out[i].correlation_length_ms = d_signal == "1B" ? 4 : (d_signal == "E6" ? 1 : 20);
             }
         return count;
     }
@@ -90,7 +109,49 @@ public:
 private:
     const std::vector<float> d_symbols;
     const std::string d_signal;
+    const int64_t d_fs;
     size_t d_offset{0};
+};
+
+
+// Collects the HAS pages that the E6 telemetry decoder publishes
+class GalileoHasPageTestSink : public gr::block
+{
+public:
+    GalileoHasPageTestSink()
+        : gr::block("galileo_has_page_test_sink",
+              gr::io_signature::make(0, 0, 0),
+              gr::io_signature::make(0, 0, 0))
+    {
+        this->message_port_register_in(pmt::mp("E6_HAS_from_TLM"));
+        this->set_msg_handler(pmt::mp("E6_HAS_from_TLM"),
+#if HAS_GENERIC_LAMBDA
+            [this](auto&& PH1) { msg_handler_has_page(PH1); });
+#else
+#if USE_BOOST_BIND_PLACEHOLDERS
+            boost::bind(&GalileoHasPageTestSink::msg_handler_has_page, this, boost::placeholders::_1));
+#else
+            boost::bind(&GalileoHasPageTestSink::msg_handler_has_page, this, _1));
+#endif
+#endif
+    }
+
+    std::vector<Galileo_HAS_page> pages() const
+    {
+        std::lock_guard<std::mutex> lock(d_mutex);
+        return d_pages;
+    }
+
+private:
+    void msg_handler_has_page(const pmt::pmt_t& msg)
+    {
+        const auto page = wht::any_cast<std::shared_ptr<Galileo_HAS_page>>(pmt::any_ref(msg));
+        std::lock_guard<std::mutex> lock(d_mutex);
+        d_pages.push_back(*page);
+    }
+
+    mutable std::mutex d_mutex;
+    std::vector<Galileo_HAS_page> d_pages;
 };
 
 
@@ -173,7 +234,7 @@ private:
 };
 
 
-using CRC_Galileo_INAV_test_type = boost::crc_optimal<24, 0x1864CFBU, 0x0, 0x0, false, false>;
+using CRC_Galileo_test_type = boost::crc_optimal<24, 0x1864CFBU, 0x0, 0x0, false, false>;
 
 
 std::string to_bit_string(uint32_t value, size_t width)
@@ -190,18 +251,52 @@ std::string to_bit_string(uint32_t value, size_t width)
 }
 
 
-uint32_t compute_galileo_inav_crc(const std::string& crc_data)
+// CRC-24Q of the first frame_bits bits of crc_data, padded with zeros at
+// the start to whole bytes as the Galileo decoders do
+uint32_t compute_galileo_crc(const std::string& crc_data, size_t frame_bits)
 {
-    CRC_Galileo_INAV_test_type CRC_Galileo;
-    const std::bitset<GALILEO_DATA_FRAME_BITS> bits(crc_data);
-    boost::dynamic_bitset<unsigned char> frame_bits(bits.to_string());
+    CRC_Galileo_test_type CRC_Galileo;
+    const boost::dynamic_bitset<unsigned char> frame(crc_data.substr(0, frame_bits));
 
     std::vector<unsigned char> bytes;
-    boost::to_block_range(frame_bits, std::back_inserter(bytes));
+    boost::to_block_range(frame, std::back_inserter(bytes));
     std::reverse(bytes.begin(), bytes.end());
 
-    CRC_Galileo.process_bytes(bytes.data(), GALILEO_DATA_FRAME_BYTES);
+    CRC_Galileo.process_bytes(bytes.data(), bytes.size());
     return CRC_Galileo.checksum();
+}
+
+
+// Pseudo-random HAS message bits of a C/NAV page
+std::string cnav_has_message_bits(uint32_t page_id)
+{
+    std::string bits;
+    uint32_t state = page_id;
+    for (int32_t i = 0; i < GALILEO_CNAV_MESSAGE_BITS_PER_PAGE; i++)
+        {
+            state = state * 1664525U + 1013904223U;
+            bits.push_back((state >> 31U) != 0 ? '1' : '0');
+        }
+    return bits;
+}
+
+
+// Galileo E6-B C/NAV page without its preamble (HAS SIS ICD 1.0 Table 5):
+// reserved bits, a HAS page in operational mode (header of Table 7 and
+// the message bits of cnav_has_message_bits()), CRC and tail bits
+std::string build_cnav_has_page(uint32_t message_id, uint32_t message_size, uint32_t page_id)
+{
+    std::string bits(GALILEO_CNAV_PAGE_RESERVED_BITS, '0');
+    bits += to_bit_string(1U, 2);  // HAS status: operational mode
+    bits += to_bit_string(0U, 2);  // reserved
+    bits += to_bit_string(1U, 2);  // message type: MT1
+    bits += to_bit_string(message_id, 5);
+    bits += to_bit_string(message_size - 1U, 5);
+    bits += to_bit_string(page_id, 8);
+    bits += cnav_has_message_bits(page_id);
+    bits += to_bit_string(compute_galileo_crc(bits, GALILEO_CNAV_BITS_FOR_CRC), GALILEO_CNAV_CRC_LENGTH);
+    bits.append(6, '0');
+    return bits;
 }
 
 
@@ -223,7 +318,7 @@ std::pair<std::string, std::string> build_inav_page_from_data(const std::string&
     odd_page_without_crc.append(2, '0');   // Spare
 
     const std::string crc_data = even_page + odd_page_without_crc;
-    const uint32_t crc = compute_galileo_inav_crc(crc_data);
+    const uint32_t crc = compute_galileo_crc(crc_data, GALILEO_DATA_FRAME_BITS);
 
     std::string odd_page = odd_page_without_crc + to_bit_string(crc, 24);
     odd_page.append(8, '0');  // Reserved 2
@@ -487,7 +582,12 @@ public:
     // FEC-encoded and interleaved symbols of an I/NAV page part (114 bits plus the tail)
     std::vector<float> encode_inav_page_part(const std::string& page_part) const
     {
-        const std::string bits = page_part.substr(0, 114) + std::string(6, '0');
+        return encode_page(page_part.substr(0, 114) + std::string(6, '0'), GALILEO_INAV_INTERLEAVER_ROWS, GALILEO_INAV_INTERLEAVER_COLS);
+    }
+
+    // FEC-encoded and interleaved symbols of a page, tail bits included
+    std::vector<float> encode_page(const std::string& bits, int32_t rows, int32_t cols) const
+    {
         std::vector<int32_t> encoded;
         uint32_t reg = 0;
         for (const char bit : bits)
@@ -497,14 +597,50 @@ public:
                 encoded.push_back(1 - static_cast<int32_t>(std::bitset<7>(reg & static_cast<uint32_t>(g_encoder[1])).count() % 2));
             }
         std::vector<float> symbols(encoded.size());
-        for (int32_t r = 0; r < GALILEO_INAV_INTERLEAVER_ROWS; r++)
+        for (int32_t r = 0; r < rows; r++)
             {
-                for (int32_t c = 0; c < GALILEO_INAV_INTERLEAVER_COLS; c++)
+                for (int32_t c = 0; c < cols; c++)
                     {
-                        symbols[r * GALILEO_INAV_INTERLEAVER_COLS + c] = encoded[c * GALILEO_INAV_INTERLEAVER_ROWS + r] == 1 ? 1.0F : -1.0F;
+                        symbols[r * cols + c] = encoded[c * rows + r] == 1 ? 1.0F : -1.0F;
                     }
             }
         return symbols;
+    }
+
+    // C/NAV pages of one HAS message, each with its preamble
+    std::vector<float> cnav_symbols(int pages) const
+    {
+        std::vector<float> symbols;
+        for (int page = 0; page < pages; ++page)
+            {
+                for (int i = 0; i < GALILEO_CNAV_PREAMBLE_LENGTH_BITS; ++i)
+                    {
+                        symbols.push_back(GALILEO_CNAV_PREAMBLE[i] == '1' ? 1.0F : -1.0F);
+                    }
+                const auto page_symbols = encode_page(build_cnav_has_page(5U, static_cast<uint32_t>(pages), static_cast<uint32_t>(page + 1)),
+                    GALILEO_CNAV_INTERLEAVER_ROWS, GALILEO_CNAV_INTERLEAVER_COLS);
+                symbols.insert(symbols.end(), page_symbols.begin(), page_symbols.end());
+            }
+        return symbols;
+    }
+
+    // HAS pages published by an E6 decoder; the time stamp of each page is
+    // the 1-based index of the input symbol with which it was decoded
+    std::vector<Galileo_HAS_page> run_cnav_decoder(const std::vector<float>& symbols) const
+    {
+        Tlm_Conf conf;
+        conf.there_are_e6_channels = true;
+        auto decoder = galileo_make_telemetry_decoder_gs(conf, 3);
+        decoder->set_satellite(Gnss_Satellite("Galileo", 1));
+        gnss_shared_ptr<GalileoFnavTestSource> source(new GalileoFnavTestSource(symbols, "E6", static_cast<int64_t>(FNAV_TEST_SAMPLES_PER_SYMBOL)));
+        gnss_shared_ptr<GalileoFnavTestSink> sink(new GalileoFnavTestSink());
+        gnss_shared_ptr<GalileoHasPageTestSink> has_sink(new GalileoHasPageTestSink());
+        auto flowgraph = gr::make_top_block("galileo_cnav_sync_test");
+        flowgraph->connect(source, 0, decoder, 0);
+        flowgraph->connect(decoder, 0, sink, 0);
+        flowgraph->msg_connect(decoder, pmt::mp("E6_HAS_from_TLM"), has_sink, pmt::mp("E6_HAS_from_TLM"));
+        flowgraph->run();
+        return has_sink->pages();
     }
 
     // Both parts of a nominal I/NAV page carrying word type 0 with a valid GST (Time = 2)
@@ -810,6 +946,46 @@ TEST_F(Galileo_FNAV_INAV_test, InavFrameSyncDecodesFirstPage)
                     symbol *= polarity;
                 }
             EXPECT_EQ(first_valid_inav_symbol(symbols), static_cast<uint64_t>(GALILEO_INAV_PREAMBLE_PERIOD_SYMBOLS + GALILEO_INAV_PAGE_SYMBOLS + GALILEO_INAV_PREAMBLE_LENGTH_BITS + 1));
+        }
+}
+
+
+TEST_F(Galileo_FNAV_INAV_test, CnavFrameSyncEmitsFirstHasPage)
+{
+    // E6-B C/NAV has 1000-symbol pages and 16-symbol preambles. The first
+    // page is decoded with the symbol that follows the preamble confirming
+    // it, so its HAS page is the first one published, and each later page
+    // follows one page period later. Each page carries the message bits it
+    // was encoded with.
+    const int pages = 4;
+    for (const float polarity : {1.0F, -1.0F})
+        {
+            SCOPED_TRACE(polarity);
+            auto symbols = cnav_symbols(pages);
+            for (auto& symbol : symbols)
+                {
+                    symbol *= polarity;
+                }
+            const auto has_pages = run_cnav_decoder(symbols);
+            if (has_pages.empty())
+                {
+                    ADD_FAILURE() << "no HAS page published";
+                    continue;
+                }
+            EXPECT_EQ(has_pages.front().message_page_id, 1U);
+            EXPECT_EQ(has_pages.front().time_stamp, static_cast<uint64_t>(GALILEO_CNAV_SYMBOLS_PER_PAGE + GALILEO_CNAV_PREAMBLE_LENGTH_BITS + 1));
+            // the last page has no preamble after it, so it is not decoded
+            EXPECT_EQ(has_pages.size(), static_cast<size_t>(pages - 1));
+            for (size_t k = 0; k < has_pages.size(); k++)
+                {
+                    SCOPED_TRACE(k);
+                    EXPECT_EQ(has_pages[k].has_status, 1U);
+                    EXPECT_EQ(has_pages[k].message_id, 5U);
+                    EXPECT_EQ(has_pages[k].message_size, static_cast<uint32_t>(pages));
+                    EXPECT_EQ(has_pages[k].message_page_id, k + 1);
+                    EXPECT_EQ(has_pages[k].has_message_string, cnav_has_message_bits(static_cast<uint32_t>(k + 1)));
+                    EXPECT_EQ(has_pages[k].time_stamp, has_pages.front().time_stamp + k * GALILEO_CNAV_SYMBOLS_PER_PAGE);
+                }
         }
 }
 

@@ -62,7 +62,7 @@ PulseBlankingFilter::PulseBlankingFilter(const ConfigurationInterface* configura
         {
             item_size = sizeof(gr_complex);    // output
             input_size_ = sizeof(gr_complex);  // input
-            pulse_blanking_cc_ = make_pulse_blanking_cc(pfa, length_, n_segments_est, n_segments_reset);
+            pulse_blanking_cc_ = make_pulse_blanking_cc(pfa, length_, n_segments_est, n_segments_reset, role_);
         }
     else
         {

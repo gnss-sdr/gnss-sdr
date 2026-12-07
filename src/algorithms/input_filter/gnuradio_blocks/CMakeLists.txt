@@ -48,6 +48,13 @@ target_link_libraries(input_filter_gr_blocks
         Volk::volk
 )
 
+if(ENABLE_GLOG_AND_GFLAGS)
+    target_link_libraries(input_filter_gr_blocks PRIVATE Gflags::gflags Glog::glog)
+    target_compile_definitions(input_filter_gr_blocks PRIVATE -DUSE_GLOG_AND_GFLAGS=1)
+else()
+    target_link_libraries(input_filter_gr_blocks PRIVATE absl::log)
+endif()
+
 target_include_directories(input_filter_gr_blocks
     PUBLIC
         ${GNSSSDR_SOURCE_DIR}/src/core/interfaces

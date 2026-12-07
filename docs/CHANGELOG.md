@@ -341,6 +341,10 @@ All notable changes to GNSS-SDR will be documented in this file.
   s or 1 ms off, or never synchronize again, depending on where the frame
   boundaries fell and on the level of the pilot prompt. The decoder now only
   decodes whole frames, taken from the data correlator.
+- Fixed the `Pulse_Blanking_Filter`, which could zero all its output for good
+  after a sustained rise of the input power or a signal dropout, leaving the
+  receiver without satellites. It now estimates the noise floor again when most
+  of the recent samples were blanked, and logs the fraction of blanked samples.
 
 ### Improvements in Reproducibility:
 

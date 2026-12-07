@@ -1272,6 +1272,7 @@ int galileo_telemetry_decoder_gs::general_work(int noutput_items __attribute__((
                                     DLOG(INFO) << "Lost of frame sync SAT " << this->d_satellite;
                                     d_flag_frame_sync = false;
                                     d_stat = 0;
+                                    d_inav_nav.forget_almanac_words();
                                     d_TOW_at_current_symbol_ms = 0;
                                     d_TOW_at_Preamble_ms = 0;
                                     d_TOW_week = GALILEO_TOW_MAP_INVALID_WEEK;

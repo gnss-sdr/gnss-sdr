@@ -48,6 +48,15 @@ Galileo_Inav_Message::Galileo_Inav_Message()
 Galileo_Inav_Message::~Galileo_Inav_Message() = default;
 
 
+void Galileo_Inav_Message::forget_almanac_words()
+{
+    flag_almanac_1 = false;
+    flag_almanac_2 = false;
+    flag_almanac_3 = false;
+    flag_almanac_4 = false;
+}
+
+
 void Galileo_Inav_Message::init_PRN(uint32_t prn)
 {
     SV_ID_PRN_4 = prn;
@@ -74,10 +83,7 @@ void Galileo_Inav_Message::init_PRN(uint32_t prn)
     flag_ephemeris_4 = false;
     flag_all_ephemeris = false;
     flag_iono_and_GST = false;
-    flag_almanac_1 = false;
-    flag_almanac_2 = false;
-    flag_almanac_3 = false;
-    flag_almanac_4 = false;
+    forget_almanac_words();
     flag_all_almanac = false;
     rs_buffer = std::vector<uint8_t>(INAV_RS_BUFFER_LENGTH, 0);
     inav_rs_pages = std::vector<int>(8, 0);
@@ -189,6 +195,7 @@ bool Galileo_Inav_Message::read_navigation_bool(const std::bitset<GALILEO_DATA_J
 
 void Galileo_Inav_Message::split_page(std::string page_string, int32_t flag_even_word)
 {
+    page_part_counter++;
     if (page_string.at(0) == '1')  // if page is odd
         {
             const std::string& page_Odd = page_string;
@@ -1299,7 +1306,10 @@ int32_t Galileo_Inav_Message::page_jk_decoder(const char* data_jk)
             M0_7 = static_cast<double>(read_navigation_signed(data_jk_bits, M0_7_BIT));
             M0_7 = M0_7 * M0_7_LSB;
             DLOG(INFO) << "M0_7= " << M0_7;
+            // Word 7 starts an almanac set
+            forget_almanac_words();
             flag_almanac_1 = true;
+            almanac_word_7_page_part = page_part_counter;
             DLOG(INFO) << "flag_tow_set" << flag_TOW_set;
             break;
 
@@ -1337,7 +1347,15 @@ int32_t Galileo_Inav_Message::page_jk_decoder(const char* data_jk)
             Omega_dot_8 = static_cast<double>(read_navigation_signed(data_jk_bits, OMEGA_DOT_8_BIT));
             Omega_dot_8 = Omega_dot_8 * OMEGA_DOT_8_LSB;
             DLOG(INFO) << "Omega_dot_8= " << Omega_dot_8;
-            flag_almanac_2 = true;
+            // Word 8 follows the word 7 of its set in the same subframe
+            if (flag_almanac_1 && !flag_almanac_2 && (page_part_counter - almanac_word_7_page_part) < GALILEO_INAV_SUBFRAME_PAGE_PARTS && IOD_a_8 == IOD_a_7)
+                {
+                    flag_almanac_2 = true;
+                }
+            else
+                {
+                    forget_almanac_words();
+                }
             DLOG(INFO) << "flag_tow_set" << flag_TOW_set;
             break;
 
@@ -1377,7 +1395,16 @@ int32_t Galileo_Inav_Message::page_jk_decoder(const char* data_jk)
             delta_i_9 = static_cast<double>(read_navigation_signed(data_jk_bits, DELTA_I_9_BIT));
             delta_i_9 = delta_i_9 * DELTA_I_9_LSB;
             DLOG(INFO) << "delta_i_9= " << delta_i_9;
-            flag_almanac_3 = true;
+            // Word 9 comes in the subframe after words 7 and 8 of its set
+            if (flag_almanac_2 && !flag_almanac_3 && (page_part_counter - almanac_word_7_page_part) < 2 * GALILEO_INAV_SUBFRAME_PAGE_PARTS && IOD_a_9 == IOD_a_7)
+                {
+                    flag_almanac_3 = true;
+                    almanac_word_9_page_part = page_part_counter;
+                }
+            else
+                {
+                    forget_almanac_words();
+                }
             DLOG(INFO) << "flag_tow_set" << flag_TOW_set;
             break;
 
@@ -1425,7 +1452,15 @@ int32_t Galileo_Inav_Message::page_jk_decoder(const char* data_jk)
                                 read_navigation_unsigned(data_jk_bits, A_1_G_10_BIT) == 0x0FFFU &&
                                 read_navigation_unsigned(data_jk_bits, T_0_G_10_BIT) == 0x00FFU &&
                                 read_navigation_unsigned(data_jk_bits, WN_0_G_10_BIT) == 0x003FU);
-            flag_almanac_4 = true;
+            // Word 10 follows the word 9 of its set in the same subframe
+            if (flag_almanac_3 && !flag_almanac_4 && (page_part_counter - almanac_word_9_page_part) < GALILEO_INAV_SUBFRAME_PAGE_PARTS && IOD_a_10 == IOD_a_7)
+                {
+                    flag_almanac_4 = true;
+                }
+            else
+                {
+                    forget_almanac_words();
+                }
             DLOG(INFO) << "flag_tow_set" << flag_TOW_set;
             nav_bits_word_10 = data_jk_bits.to_string().substr(86, 42);
             break;

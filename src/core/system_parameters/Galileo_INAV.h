@@ -39,6 +39,7 @@ constexpr int32_t GALILEO_INAV_PAGE_PART_SYMBOLS = 250;  //!< Each Galileo INAV 
 constexpr int32_t GALILEO_INAV_PAGE_PART_SECONDS = 1;    // a page part last 1 sec
 constexpr int32_t GALILEO_INAV_PAGE_PART_MS = 1000;      // a page part last 1 sec
 constexpr int32_t GALILEO_INAV_PAGE_SECONDS = 2;         // a full page last 2 sec
+constexpr uint32_t GALILEO_INAV_SUBFRAME_PAGE_PARTS = 30;
 constexpr int32_t GALILEO_INAV_INTERLEAVER_ROWS = 8;
 constexpr int32_t GALILEO_INAV_INTERLEAVER_COLS = 30;
 constexpr int32_t GALILEO_TELEMETRY_RATE_BITS_SECOND = 250;  // bps

@@ -281,6 +281,12 @@ public:
     void init_PRN(uint32_t prn);
 
     /*
+     * \brief Forget the almanac words received so far, so that they are not
+     * combined with words of another set
+     */
+    void forget_almanac_words();
+
+    /*
      * \brief Enable Reed-Solomon in Galileo E1B
      */
     inline void enable_reed_solomon()
@@ -520,6 +526,10 @@ private:
     bool flag_almanac_2{};    // Flag indicating that almanac 2/4 (word 8) have been received
     bool flag_almanac_3{};    // Flag indicating that almanac 3/4 (word 9) have been received
     bool flag_almanac_4{};    // Flag indicating that almanac 4/4 (word 10) have been received
+
+    uint32_t page_part_counter{};         // Page parts received so far
+    uint32_t almanac_word_7_page_part{};  // Page part in which the last word 7 was received
+    uint32_t almanac_word_9_page_part{};  // Page part in which the last word 9 was received
 
     bool flag_GGTO_1{};
     bool flag_GGTO_2{};

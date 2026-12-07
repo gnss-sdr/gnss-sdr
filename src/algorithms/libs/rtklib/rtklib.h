@@ -129,6 +129,18 @@ const int SOLQ_PPP = 6;     //!<  solution status: PPP
 const int SOLQ_DR = 7;      //!<  solution status: dead reckoning
 const int MAXSOLQ = 7;      //!<  max number of solution status
 
+const int EXCL_NONE = 0;    //!<  satellite left out of the single-point solution: no
+const int EXCL_SYS = 1;     //!<  satellite left out of the single-point solution: unknown system
+const int EXCL_DUP = 2;     //!<  satellite left out of the single-point solution: duplicated observation data
+const int EXCL_NOPOS = 3;   //!<  satellite left out of the single-point solution: no satellite position or clock
+const int EXCL_ELEV = 4;    //!<  satellite left out of the single-point solution: below the elevation mask
+const int EXCL_PRANGE = 5;  //!<  satellite left out of the single-point solution: no valid pseudorange
+const int EXCL_SVH = 6;     //!<  satellite left out of the single-point solution: unhealthy
+const int EXCL_OPT = 7;     //!<  satellite left out of the single-point solution: excluded by the processing options
+const int EXCL_IONO = 8;    //!<  satellite left out of the single-point solution: no ionospheric correction
+const int EXCL_TROPO = 9;   //!<  satellite left out of the single-point solution: no tropospheric correction
+const int EXCL_RAIM = 10;   //!<  satellite left out of the single-point solution: rejected by RAIM FDE
+
 const int TIMES_GPST = 0;  //!<  time system: gps time
 const int TIMES_UTC = 1;   //!<  time system: utc
 const int TIMES_JST = 2;   //!<  time system: jst
@@ -1125,6 +1137,7 @@ typedef struct
     double ph[2][NFREQ];       /* previous carrier-phase observable (cycle) */
     float snr_rover[NFREQ];    /* rover signal strength (dBHz) */
     float snr_base[NFREQ];     /* base signal strength (dBHz) */
+    unsigned char excl;        /* why vs is 0 (EXCL_???) */
 } ssat_t;
 
 

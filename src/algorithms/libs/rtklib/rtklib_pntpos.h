@@ -106,12 +106,15 @@ int ionocorr(gtime_t time, const nav_t *nav, int sat, const double *pos,
 int tropcorr(gtime_t time, const nav_t *nav, const double *pos,
     const double *azel, int tropopt, double *trp, double *var);
 
-/* pseudorange residuals -----------------------------------------------------*/
+/* pseudorange residuals -------------------------------------------------------
+ * excl, if not NULL, receives why each observation with vsat 0 was left out
+ * (EXCL_???)
+ *-----------------------------------------------------------------------------*/
 int rescode(int iter, const obsd_t *obs, int n, const double *rs,
     const double *dts, const double *vare, const int *svh,
     const nav_t *nav, const double *x, const prcopt_t *opt,
     double *v, double *H, double *var, double *azel, int *vsat,
-    double *resp, int *ns);
+    double *resp, int *ns, int *excl = nullptr);
 
 /* validate solution ---------------------------------------------------------*/
 int valsol(const double *azel, const int *vsat, int n,
@@ -122,13 +125,13 @@ int valsol(const double *azel, const int *vsat, int n,
 int estpos(const obsd_t *obs, int n, const double *rs, const double *dts,
     const double *vare, const int *svh, const nav_t *nav,
     const prcopt_t *opt, sol_t *sol, double *azel, int *vsat,
-    double *resp, char *msg);
+    double *resp, char *msg, int *excl = nullptr);
 
 /* raim fde (failure detection and exclution) -------------------------------*/
 int raim_fde(const obsd_t *obs, int n, const double *rs,
     const double *dts, const double *vare, const int *svh,
     const nav_t *nav, const prcopt_t *opt, sol_t *sol,
-    double *azel, int *vsat, double *resp, char *msg);
+    double *azel, int *vsat, double *resp, char *msg, int *excl = nullptr);
 
 /* doppler residuals ---------------------------------------------------------*/
 int resdop(const obsd_t *obs, int n, const double *rs, const double *dts,

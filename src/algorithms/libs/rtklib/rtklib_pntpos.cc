@@ -745,12 +745,22 @@ int tropcorr(gtime_t time, const nav_t *nav __attribute__((unused)), const doubl
 }
 
 
+/* why rescode() leaves an observation out (EXCL_???) -------------------------*/
+static void set_excl(int *excl, int i, int reason)
+{
+    if (excl)
+        {
+            excl[i] = reason;
+        }
+}
+
+
 /* pseudorange residuals -----------------------------------------------------*/
 int rescode(int iter, const obsd_t *obs, int n, const double *rs,
     const double *dts, const double *vare, const int *svh,
     const nav_t *nav, const double *x, const prcopt_t *opt,
     double *v, double *H, double *var, double *azel, int *vsat,
-    double *resp, int *ns)
+    double *resp, int *ns, int *excl)
 {
     double r;
     double dion;
@@ -784,9 +794,11 @@ int rescode(int iter, const obsd_t *obs, int n, const double *rs,
         {
             vsat[i] = 0;
             azel[i * 2] = azel[1 + i * 2] = resp[i] = 0.0;
+            set_excl(excl, i, EXCL_NONE);
 
             if (!(sys = satsys(obs[i].sat, nullptr)))
                 {
+                    set_excl(excl, i, EXCL_SYS);
                     continue;
                 }
 
@@ -795,13 +807,16 @@ int rescode(int iter, const obsd_t *obs, int n, const double *rs,
                 {
                     trace(2, "duplicated observation data %s sat=%2d\n",
                         time_str(obs[i].time, 3), obs[i].sat);
+                    set_excl(excl, i, EXCL_DUP);
                     i++;
+                    set_excl(excl, i, EXCL_DUP);
                     continue;
                 }
             /* geometric distance/azimuth/elevation angle */
             if ((r = geodist(rs + i * 6, rr, e)) <= 0.0)
                 {
                     trace(4, "geodist error\n");
+                    set_excl(excl, i, EXCL_NOPOS);
                     continue;
                 }
             double elaux = satazel(pos, e, azel + i * 2);
@@ -811,6 +826,7 @@ int rescode(int iter, const obsd_t *obs, int n, const double *rs,
             if (elaux < opt->elmin || !std::isfinite(elaux))
                 {
                     trace(4, "satazel error. el = %lf , elmin = %lf\n", elaux, opt->elmin);
+                    set_excl(excl, i, EXCL_ELEV);
                     continue;
                 }
             /* psudorange with code bias correction */
@@ -821,6 +837,7 @@ int rescode(int iter, const obsd_t *obs, int n, const double *rs,
             if (P == 0.0 || !std::isfinite(P))
                 {
                     trace(4, "prange error\n");
+                    set_excl(excl, i, EXCL_PRANGE);
                     continue;
                 }
 
@@ -828,6 +845,8 @@ int rescode(int iter, const obsd_t *obs, int n, const double *rs,
             if (satexclude(obs[i].sat, svh[i], opt))
                 {
                     trace(4, "satexclude error\n");
+                    /* as satexclude(): the LEX health of QZSS does not count */
+                    set_excl(excl, i, (sys == SYS_QZS ? svh[i] & 0xFE : svh[i]) ? EXCL_SVH : EXCL_OPT);
                     continue;
                 }
 
@@ -845,6 +864,7 @@ int rescode(int iter, const obsd_t *obs, int n, const double *rs,
                     iter > 0 ? opt->ionoopt : IONOOPT_BRDC, &dion, &vion, iono_code))
                 {
                     trace(4, "ionocorr error\n");
+                    set_excl(excl, i, EXCL_IONO);
                     continue;
                 }
 
@@ -871,6 +891,7 @@ int rescode(int iter, const obsd_t *obs, int n, const double *rs,
                     iter > 0 ? opt->tropopt : TROPOPT_SAAS, &dtrp, &vtrp))
                 {
                     trace(4, "tropocorr error\n");
+                    set_excl(excl, i, EXCL_TROPO);
                     continue;
                 }
             /* pseudorange residual */
@@ -1085,7 +1106,7 @@ arma::vec rough_bancroft(const arma::mat &B_pass)
 int estpos(const obsd_t *obs, int n, const double *rs, const double *dts,
     const double *vare, const int *svh, const nav_t *nav,
     const prcopt_t *opt, sol_t *sol, double *azel, int *vsat,
-    double *resp, char *msg)
+    double *resp, char *msg, int *excl)
 {
     double x[NX] = {0};
     double dx[NX];
@@ -1164,7 +1185,7 @@ int estpos(const obsd_t *obs, int n, const double *rs, const double *dts,
     for (i = 0; i < MAXITR; i++)
         {
             /* pseudorange residuals */
-            nv = rescode(i, obs, n, rs, dts, vare, svh, nav, x, opt, v, H, var, azel, vsat, resp, &ns);
+            nv = rescode(i, obs, n, rs, dts, vare, svh, nav, x, opt, v, H, var, azel, vsat, resp, &ns, excl);
 
             if (nv < NX)
                 {
@@ -1248,7 +1269,7 @@ int estpos(const obsd_t *obs, int n, const double *rs, const double *dts,
 int raim_fde(const obsd_t *obs, int n, const double *rs,
     const double *dts, const double *vare, const int *svh,
     const nav_t *nav, const prcopt_t *opt, sol_t *sol,
-    double *azel, int *vsat, double *resp, char *msg)
+    double *azel, int *vsat, double *resp, char *msg, int *excl)
 {
     obsd_t *obs_e;
     sol_t sol_e = {{0, 0}, {}, {}, {}, '0', '0', '0', 0.0, 0.0, 0.0, 0.0, 0.0};
@@ -1268,6 +1289,7 @@ int raim_fde(const obsd_t *obs, int n, const double *rs,
     int stat = 0;
     int *svh_e;
     int *vsat_e;
+    int *excl_e;
     int sat = 0;
 
     trace(3, "raim_fde: %s n=%2d\n", time_str(obs[0].time, 0), n);
@@ -1282,6 +1304,7 @@ int raim_fde(const obsd_t *obs, int n, const double *rs,
     azel_e = zeros(2, n);
     svh_e = imat(1, n);
     vsat_e = imat(1, n);
+    excl_e = imat(1, n);
     resp_e = mat(1, n);
 
     for (i = 0; i < n; i++)
@@ -1301,7 +1324,7 @@ int raim_fde(const obsd_t *obs, int n, const double *rs,
                 }
             /* estimate receiver position without a satellite */
             if (!estpos(obs_e, n - 1, rs_e, dts_e, vare_e, svh_e, nav, opt, &sol_e, azel_e,
-                    vsat_e, resp_e, msg_e))
+                    vsat_e, resp_e, msg_e, excl_e))
                 {
                     trace(3, "raim_fde: exsat=%2d (%s)\n", obs[i].sat, msg);
                     continue;
@@ -1339,6 +1362,7 @@ int raim_fde(const obsd_t *obs, int n, const double *rs,
                         }
                     matcpy(azel + 2 * j, azel_e + 2 * k, 2, 1);
                     vsat[j] = vsat_e[k];
+                    set_excl(excl, j, excl_e[k]);
                     resp[j] = resp_e[k++];
                 }
             stat = 1;
@@ -1346,6 +1370,7 @@ int raim_fde(const obsd_t *obs, int n, const double *rs,
             sat = obs[i].sat;
             rms = rms_e;
             vsat[i] = 0;
+            set_excl(excl, i, EXCL_RAIM);
             std::snprintf(msg, sizeof(msg_e), "%s", msg_e);
         }
     if (stat)
@@ -1361,6 +1386,7 @@ int raim_fde(const obsd_t *obs, int n, const double *rs,
     free(azel_e);
     free(svh_e);
     free(vsat_e);
+    free(excl_e);
     free(resp_e);
 
     return stat;
@@ -1523,6 +1549,7 @@ int pntpos(const obsd_t *obs, int n, const nav_t *nav,
     int stat;
     std::vector<int> vsat(MAXOBS, 0);
     std::vector<int> svh(MAXOBS, 0);
+    std::vector<int> excl(MAXOBS, EXCL_NONE);
 
     sol->stat = SOLQ_NONE;
 
@@ -1563,12 +1590,12 @@ int pntpos(const obsd_t *obs, int n, const nav_t *nav,
     satposs(sol->time, obs, n, nav, opt_.sateph, rs, dts, var, svh.data());
 
     /* estimate receiver position with pseudorange */
-    stat = estpos(obs, n, rs, dts, var, svh.data(), nav, &opt_, sol, azel_, vsat.data(), resp, msg);
+    stat = estpos(obs, n, rs, dts, var, svh.data(), nav, &opt_, sol, azel_, vsat.data(), resp, msg, excl.data());
 
     /* raim fde */
     if (!stat && n >= 6 && opt->posopt[4])
         {
-            stat = raim_fde(obs, n, rs, dts, var, svh.data(), nav, &opt_, sol, azel_, vsat.data(), resp, msg);
+            stat = raim_fde(obs, n, rs, dts, var, svh.data(), nav, &opt_, sol, azel_, vsat.data(), resp, msg, excl.data());
         }
     /* estimate receiver velocity with doppler */
     if (stat)
@@ -1588,6 +1615,7 @@ int pntpos(const obsd_t *obs, int n, const nav_t *nav,
             for (i = 0; i < MAXSAT; i++)
                 {
                     ssat[i].vs = 0;
+                    ssat[i].excl = EXCL_NONE;
                     ssat[i].azel[0] = ssat[i].azel[1] = 0.0;
                     ssat[i].resp[0] = ssat[i].resc[0] = 0.0;
                     for (int j = 0; j < NFREQ; j++)
@@ -1606,6 +1634,7 @@ int pntpos(const obsd_t *obs, int n, const nav_t *nav,
                         }
                     if (!vsat[i])
                         {
+                            ssat[obs[i].sat - 1].excl = static_cast<unsigned char>(excl[i]);
                             continue;
                         }
                     ssat[obs[i].sat - 1].vs = 1;

@@ -117,6 +117,58 @@ const std::array<Rtklib_Pvt_System, 5> RTKLIB_PVT_SYSTEMS{{
     {'J', SYS_QZS, MINPRNQZS, "QZSS"},
 }};
 
+// RTKLIB satellite number of an observable, as insert_obs_to_rtklib() assigns
+// it. 0 for the systems that provide no ranging to the solution
+int rtklib_satellite_number(const Gnss_Synchro &observable)
+{
+    switch (observable.System)
+        {
+        case 'G':
+            return static_cast<int>(observable.PRN);
+        case 'E':
+            return static_cast<int>(observable.PRN) + NSATGPS + NSATGLO;
+        case 'R':
+            return satno(SYS_GLO, static_cast<int>(observable.PRN));
+        case 'C':
+            return static_cast<int>(observable.PRN) + NSATGPS + NSATGLO + NSATGAL + NSATQZS;
+        case 'J':
+            return satno(SYS_QZS, static_cast<int>(observable.PRN));
+        default:
+            return 0;
+        }
+}
+
+
+// Why pntpos() left a satellite out of the single-point solution
+const char *single_point_exclusion_text(int reason)
+{
+    switch (reason)
+        {
+        case EXCL_SYS:
+            return "unknown system";
+        case EXCL_DUP:
+            return "duplicated observation";
+        case EXCL_NOPOS:
+            return "no orbit or clock";
+        case EXCL_ELEV:
+            return "below the elevation mask";
+        case EXCL_PRANGE:
+            return "no valid pseudorange";
+        case EXCL_SVH:
+            return "unhealthy";
+        case EXCL_OPT:
+            return "excluded by the processing options";
+        case EXCL_IONO:
+            return "no ionospheric correction";
+        case EXCL_TROPO:
+            return "no tropospheric correction";
+        case EXCL_RAIM:
+            return "rejected by RAIM";
+        default:
+            return "not used";
+        }
+}
+
 // Galileo_HAS_data::get_gnss_iod() for a satellite without a reference issue of data
 const uint16_t HAS_GNSS_IOD_NOT_FOUND = 65535;
 
@@ -2679,6 +2731,125 @@ int Rtklib_Solver::merge_duplicated_rover_observations(int rover_observation_cou
 }
 
 
+void Rtklib_Solver::set_log_exclusions_only_without_solution(bool enable)
+{
+    d_log_exclusions_only_without_solution = enable;
+}
+
+
+void Rtklib_Solver::log_excluded_satellites(const std::map<int, Gnss_Synchro> &gnss_observables_map,
+    const std::vector<int> &merged_satellites,
+    int rover_observation_count,
+    bool solution_attempted,
+    bool solved)
+{
+    if (d_log_exclusions_only_without_solution && solved)
+        {
+            // the solver that computes this epoch again reports it
+            d_excluded_satellites_logged.clear();
+            return;
+        }
+
+    // Tracked satellites with a signal of the solution, by RTKLIB satellite number
+    std::map<int, const Gnss_Synchro *> tracked;
+    for (const auto &observable : gnss_observables_map)
+        {
+            if (observable.second.System == 'E' &&
+                !is_galileo_signal_used_in_pvt(std::string(observable.second.Signal, 2)))
+                {
+                    continue;
+                }
+            const int sat = rtklib_satellite_number(observable.second);
+            if (sat > 0 && sat <= MAXSAT)
+                {
+                    tracked.emplace(sat, &observable.second);
+                }
+        }
+
+    // pntpos() flags the satellites of its solution in vs. The PPP and relative
+    // filters that follow it, in vsat[0]
+    const bool filter_solution = solution_attempted && d_rtk.sol.stat != SOLQ_NONE &&
+                                 d_rtk.sol.stat != SOLQ_SINGLE && d_rtk.sol.stat != SOLQ_SBAS;
+    std::string excluded;
+    size_t remaining = 0;
+    for (const auto &entry : tracked)
+        {
+            const int sat = entry.first;
+            const Gnss_Synchro &observable = *entry.second;
+            const char *reason = nullptr;
+            const bool passed_to_solver = std::any_of(d_obs_data.cbegin(), d_obs_data.cbegin() + rover_observation_count,
+                [sat](const obsd_t &observation) { return observation.sat == sat; });
+            if (!passed_to_solver)
+                {
+                    const int prn = static_cast<int>(observable.PRN);
+                    const auto obs_tow = static_cast<uint32_t>(observable.interp_TOW_ms / 1000.0);
+                    const bool is_gps = observable.System == 'G' && (prn < 193 || prn > 206);
+                    if ((observable.System == 'E' && has_active_has_do_not_use("Galileo", prn, obs_tow)) ||
+                        (is_gps && has_active_has_do_not_use("GPS", prn, obs_tow)))
+                        {
+                            reason = "HAS do-not-use";
+                        }
+                    else if (std::find(merged_satellites.cbegin(), merged_satellites.cend(), sat) != merged_satellites.cend())
+                        {
+                            // left out by the fixed-base pairing or the MAXOBS limit
+                            reason = "not passed to the solver";
+                        }
+                    else
+                        {
+                            reason = "no usable ephemeris";
+                        }
+                }
+            else if (solution_attempted)
+                {
+                    const ssat_t &status = d_rtk.ssat[sat - 1];
+                    if (status.vs == 0)
+                        {
+                            reason = single_point_exclusion_text(status.excl);
+                        }
+                    else if (filter_solution && status.vsat[0] == 0)
+                        {
+                            reason = "left out by the positioning filter";
+                        }
+                }
+            if (reason == nullptr)
+                {
+                    remaining++;
+                    continue;
+                }
+            if (!excluded.empty())
+                {
+                    excluded += ", ";
+                }
+            excluded += satno2id(sat);
+            excluded += " (";
+            excluded += reason;
+            excluded += ')';
+        }
+
+    if (excluded == d_excluded_satellites_logged)
+        {
+            return;
+        }
+    // a set that changes at every epoch gets one line per second of receiver time
+    const double rx_time_s = gnss_observables_map.empty() ? 0.0 : gnss_observables_map.cbegin()->second.RX_time;
+    if (std::fabs(rx_time_s - d_excluded_satellites_log_rx_time_s) < 1.0)
+        {
+            return;
+        }
+    d_excluded_satellites_logged = excluded;
+    d_excluded_satellites_log_rx_time_s = rx_time_s;
+    if (excluded.empty())
+        {
+            LOG(INFO) << "No satellites left out of the PVT solution: " << remaining << " of " << tracked.size() << " remain";
+        }
+    else
+        {
+            LOG(INFO) << "Satellites left out of the PVT solution: " << excluded << ". "
+                      << remaining << " of " << tracked.size() << " remain";
+        }
+}
+
+
 bool Rtklib_Solver::prepare_fixed_base_observations(const Ntrip_Rtcm_Snapshot &fixed_base,
     int &rover_observation_count,
     int &base_observation_count)
@@ -3586,6 +3757,11 @@ bool Rtklib_Solver::get_PVT(const std::map<int, Gnss_Synchro> &gnss_observables_
     // **********************************************************************
 
     int rover_observation_count = merge_duplicated_rover_observations(valid_obs + glo_valid_obs);
+    // the satellites with observations and ephemeris, before the fixed-base
+    // pairing and the MAXOBS limit
+    std::vector<int> merged_satellites(static_cast<size_t>(rover_observation_count));
+    std::transform(d_obs_data.cbegin(), d_obs_data.cbegin() + rover_observation_count, merged_satellites.begin(),
+        [](const obsd_t &observation) { return observation.sat; });
     int base_observation_count = 0;
     bool fixed_base_applied = false;
     if (fixed_base != nullptr)
@@ -3828,6 +4004,8 @@ bool Rtklib_Solver::get_PVT(const std::map<int, Gnss_Synchro> &gnss_observables_
                 }
             result = rtkpos(&d_rtk, d_obs_data.data(), nobs_total, &d_nav_data);
             d_rtk.opt.mode = configured_positioning_mode;
+            log_excluded_satellites(gnss_observables_map, merged_satellites, rover_observation_count, true,
+                result != 0 && d_rtk.sol.stat != SOLQ_NONE);
             if (fixed_base_applied && result != 0 && d_rtk.sol.stat == SOLQ_SINGLE)
                 {
                     d_fixed_base_status = Rtklib_Fixed_Base_Status::SOLVER_FALLBACK;
@@ -4392,6 +4570,10 @@ bool Rtklib_Solver::get_PVT(const std::map<int, Gnss_Synchro> &gnss_observables_
                                 }
                         }
                 }
+        }
+    else
+        {
+            log_excluded_satellites(gnss_observables_map, merged_satellites, rover_observation_count, false, false);
         }
     return this->is_valid_position();
 }

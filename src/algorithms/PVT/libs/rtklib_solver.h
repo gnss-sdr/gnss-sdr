@@ -293,6 +293,12 @@ public:
      */
     void set_galileo_osnma_test(std::function<bool(const Galileo_Ephemeris&)> is_verified_by_osnma);
 
+    /*!
+     * \brief Logs the satellites left out of the solution only in the epochs
+     * without one. For a solver whose solutions another solver computes again.
+     */
+    void set_log_exclusions_only_without_solution(bool enable);
+
     sol_t pvt_sol{};
     std::array<ssat_t, MAXSAT> pvt_ssat{};
 
@@ -346,6 +352,13 @@ private:
         int& rover_observation_count,
         int& base_observation_count);
     int merge_duplicated_rover_observations(int rover_observation_count);
+    // Logs which tracked satellites the solution leaves out, and why, each
+    // time that set changes
+    void log_excluded_satellites(const std::map<int, Gnss_Synchro>& gnss_observables_map,
+        const std::vector<int>& merged_satellites,
+        int rover_observation_count,
+        bool solution_attempted,
+        bool solved);
     bool galileo_ephemeris_is_usable(const Galileo_Ephemeris& ephemeris, uint32_t observation_tow) const;
     void update_galileo_observation_wavelengths(const obsd_t& observation);
 
@@ -544,6 +557,7 @@ private:
     std::function<bool(const Galileo_Ephemeris&)> d_is_verified_by_osnma;
 
     std::string d_dump_filename;
+    std::string d_excluded_satellites_logged;
     std::ofstream d_dump_file;
     rtk_t d_rtk{};
     Sbas_Rtklib_Corrections d_sbas_corrections;
@@ -561,6 +575,7 @@ private:
     std::array<double, 3> d_fixed_base_position_ecef_m{};
     gtime_t d_fixed_base_last_observation_time{0, 0.0};
     double d_fixed_base_age_s = 0.0;
+    double d_excluded_satellites_log_rx_time_s = -1.0e12;
     std::size_t d_fixed_base_common_satellites = 0;
     int d_fixed_base_station_id = -1;
     Galileo_Nav_Message_Type d_galileo_nav_message_type_for_pvt{Galileo_Nav_Message_Type::INAV};
@@ -570,6 +585,7 @@ private:
     bool d_duplicated_rover_observations_logged = false;
     bool d_observation_limit_logged = false;
     bool d_solution_attempted = false;
+    bool d_log_exclusions_only_without_solution = false;
     // Satellites (RTKLIB satellite number - 1) whose orbit and clock carry HAS
     // corrections in the last solution, and how many of them it used
     std::array<bool, MAXSAT> d_has_corrected_satellite{};

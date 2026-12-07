@@ -455,6 +455,9 @@ All notable changes to GNSS-SDR will be documented in this file.
   sources, among them receiver hangs, wrong sample counts and lost samples.
   `Fifo_Signal_Source` now writes its dump to `SignalSource.dump_filename`,
   without the `.bin` suffix.
+- The log file now tells which tracked satellites are left out of the PVT
+  solution and why (no usable ephemeris, HAS do-not-use flag, elevation mask,
+  health, RAIM, and others), each time that set changes.
 
 See the definitions of concepts and metrics at
 https://gnss-sdr.org/design-forces/

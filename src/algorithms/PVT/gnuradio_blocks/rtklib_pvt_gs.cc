@@ -747,6 +747,8 @@ rtklib_pvt_gs::rtklib_pvt_gs(uint32_t nchannels,
             internal_rtk.opt.mode = PMODE_SINGLE;  // use single positioning mode in internal PVT solver
             d_internal_pvt_solver = std::make_shared<Rtklib_Solver>(internal_rtk, conf_, dump_ls_pvt_filename, d_signal_enabled_flags, false, false);
             d_internal_pvt_solver->set_ref_gps_week(conf_.ref_gps_week);
+            // the user solver reports the satellites left out of the solutions
+            d_internal_pvt_solver->set_log_exclusions_only_without_solution(true);
         }
     else
         {

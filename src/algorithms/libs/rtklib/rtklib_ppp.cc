@@ -1664,7 +1664,7 @@ void detslp_gf_est(rtk_t *rtk, const obsd_t *obs, int n, const nav_t *nav)
             ssat_t *ssat = rtk->ssat + obs[i].sat - 1;
             double *previous[2] = {&ssat->gf, &ssat->gf2};
 
-            for (f = 1; f < NFREQ && f < 3; f++)
+            for (f = 1; f < NFREQ; f++)
                 {
                     double g1 = 0.0;
                     if (lam[0] != 0.0 && lam[f] != 0.0 && obs[i].L[0] != 0.0 && obs[i].L[f] != 0.0)

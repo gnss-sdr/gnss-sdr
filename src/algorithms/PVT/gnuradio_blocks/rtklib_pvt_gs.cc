@@ -3888,7 +3888,7 @@ int rtklib_pvt_gs::work(int noutput_items, gr_vector_const_void_star& input_item
                                                             ttff_processing = std::max(ttff_processing, rx_time);
                                                         }
                                                 }
-                                            ss << "Time to First Fix: " << ttff_processing << " [s] (processing time)\n";
+                                            ss << "Time to First Fix: " << ttff_processing << " [s] (processing time)";
                                             if (d_nmea_output_file_enabled)
                                                 {
                                                     ss << "\nFirst NMEA message: " << d_nmea_printer->get_GPGGA(d_user_pvt_solver.get());

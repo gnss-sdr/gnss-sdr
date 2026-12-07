@@ -93,10 +93,11 @@ beidou_b2a_telemetry_decoder_gs::~beidou_b2a_telemetry_decoder_gs()
 
 void beidou_b2a_telemetry_decoder_gs::set_satellite(const Gnss_Satellite& satellite)
 {
+    gr::thread::scoped_lock lock(d_setlock);  // require mutex with work function called by the scheduler
     if (d_satellite.get_system() != satellite.get_system() ||
         d_satellite.get_PRN() != satellite.get_PRN())
         {
-            reset();
+            reset_decoder_state();
         }
     d_satellite = Gnss_Satellite(satellite.get_system(), satellite.get_PRN());
     d_nav_msg_packet.prn = static_cast<int32_t>(d_satellite.get_PRN());
@@ -112,6 +113,13 @@ void beidou_b2a_telemetry_decoder_gs::set_channel(int channel)
 
 
 void beidou_b2a_telemetry_decoder_gs::reset()
+{
+    gr::thread::scoped_lock lock(d_setlock);  // require mutex with work function called by the scheduler
+    reset_decoder_state();
+}
+
+
+void beidou_b2a_telemetry_decoder_gs::reset_decoder_state()
 {
     d_symbol_history.clear();
     d_flag_frame_sync = false;
@@ -210,6 +218,8 @@ int beidou_b2a_telemetry_decoder_gs::general_work(
     gr_vector_const_void_star& input_items,
     gr_vector_void_star& output_items)
 {
+    gr::thread::scoped_lock lock(d_setlock);  // require mutex with the setters called by the control thread
+
     if ((noutput_items < 1) || (ninput_items[0] < 1))
         {
             return 0;

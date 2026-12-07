@@ -125,6 +125,7 @@ gps_l5_telemetry_decoder_gs::~gps_l5_telemetry_decoder_gs()
 
 void gps_l5_telemetry_decoder_gs::set_satellite(const Gnss_Satellite &satellite)
 {
+    gr::thread::scoped_lock lock(d_setlock);  // require mutex with work function called by the scheduler
     d_satellite = Gnss_Satellite(satellite.get_system(), satellite.get_PRN());
     DLOG(INFO) << ((d_system == CnavSystem::GPS) ? "GPS" : "QZSS")
                << " L5 CNAV telemetry decoder in channel "
@@ -147,6 +148,7 @@ void gps_l5_telemetry_decoder_gs::set_channel(int32_t channel)
 
 void gps_l5_telemetry_decoder_gs::reset()
 {
+    gr::thread::scoped_lock lock(d_setlock);  // require mutex with work function called by the scheduler
     cnav_msg_decoder_init(&d_cnav_decoder);
     d_last_valid_preamble = d_sample_counter;
     d_TOW_at_current_symbol_ms = 0;
@@ -162,6 +164,8 @@ int gps_l5_telemetry_decoder_gs::general_work(int noutput_items __attribute__((u
     gr_vector_const_void_star &input_items,
     gr_vector_void_star &output_items)
 {
+    gr::thread::scoped_lock lock(d_setlock);  // require mutex with the setters called by the control thread
+
     // get pointers on in- and output gnss-synchro objects
     auto *out = reinterpret_cast<Gnss_Synchro *>(output_items[0]);            // Get the output buffer pointer
     const auto *in = reinterpret_cast<const Gnss_Synchro *>(input_items[0]);  // Get the input buffer pointer

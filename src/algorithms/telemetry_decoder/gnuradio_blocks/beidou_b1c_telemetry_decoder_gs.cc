@@ -205,6 +205,7 @@ beidou_b1c_telemetry_decoder_gs::~beidou_b1c_telemetry_decoder_gs()
 
 void beidou_b1c_telemetry_decoder_gs::set_satellite(const Gnss_Satellite& satellite)
 {
+    gr::thread::scoped_lock lock(d_setlock);  // require mutex with work function called by the scheduler
     d_satellite = Gnss_Satellite(satellite.get_system(), satellite.get_PRN());
     DLOG(INFO) << "BeiDou B1C telemetry decoder set to satellite " << d_satellite;
 }
@@ -221,6 +222,7 @@ void beidou_b1c_telemetry_decoder_gs::set_channel(int channel)
 
 void beidou_b1c_telemetry_decoder_gs::reset()
 {
+    gr::thread::scoped_lock lock(d_setlock);  // require mutex with work function called by the scheduler
     d_sample_counter = 0;
     d_frame_sync_index = 0;
     d_TOW_at_current_symbol_ms = 0;
@@ -321,6 +323,8 @@ int beidou_b1c_telemetry_decoder_gs::general_work(
     gr_vector_const_void_star& input_items,
     gr_vector_void_star& output_items)
 {
+    gr::thread::scoped_lock lock(d_setlock);  // require mutex with the setters called by the control thread
+
     const auto* in = reinterpret_cast<const Gnss_Synchro*>(input_items[0]);
     auto* out = reinterpret_cast<Gnss_Synchro*>(output_items[0]);
     if (ninput_items[0] < BEIDOU_CNAV1_FRAME_SYMBOLS || noutput_items <= 0)

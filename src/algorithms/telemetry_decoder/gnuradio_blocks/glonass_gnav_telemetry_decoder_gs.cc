@@ -217,6 +217,7 @@ void glonass_gnav_telemetry_decoder_gs::decode_string(const double *frame_symbol
 
 void glonass_gnav_telemetry_decoder_gs::set_satellite(const Gnss_Satellite &satellite)
 {
+    gr::thread::scoped_lock lock(d_setlock);  // require mutex with work function called by the scheduler
     d_satellite = Gnss_Satellite(satellite.get_system(), satellite.get_PRN());
     DLOG(INFO) << "Setting decoder Finite State Machine to satellite " << d_satellite;
     DLOG(INFO) << "Navigation Satellite set to " << d_satellite;
@@ -257,6 +258,8 @@ void glonass_gnav_telemetry_decoder_gs::reset()
 int glonass_gnav_telemetry_decoder_gs::general_work(int noutput_items __attribute__((unused)), gr_vector_int &ninput_items __attribute__((unused)),
     gr_vector_const_void_star &input_items, gr_vector_void_star &output_items)
 {
+    gr::thread::scoped_lock lock(d_setlock);  // require mutex with the setters called by the control thread
+
     int32_t corr_value = 0;
     int32_t preamble_diff = 0;
 

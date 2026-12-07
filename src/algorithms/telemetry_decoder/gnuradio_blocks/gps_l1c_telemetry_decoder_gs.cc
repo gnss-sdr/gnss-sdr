@@ -124,6 +124,7 @@ gps_l1c_telemetry_decoder_gs::~gps_l1c_telemetry_decoder_gs()
 
 void gps_l1c_telemetry_decoder_gs::set_satellite(const Gnss_Satellite &satellite)
 {
+    gr::thread::scoped_lock lock(d_setlock);  // require mutex with work function called by the scheduler
     d_satellite = Gnss_Satellite(satellite.get_system(), satellite.get_PRN());
     d_nav.set_prn(d_satellite.get_PRN());
     d_nav.reset();
@@ -142,6 +143,7 @@ void gps_l1c_telemetry_decoder_gs::set_channel(int32_t channel)
 
 void gps_l1c_telemetry_decoder_gs::reset()
 {
+    gr::thread::scoped_lock lock(d_setlock);  // require mutex with work function called by the scheduler
     clear_sync();
     d_last_valid_frame = d_sample_counter;
     d_sent_tlm_failed_msg = false;
@@ -327,6 +329,8 @@ int gps_l1c_telemetry_decoder_gs::general_work(int noutput_items __attribute__((
     gr_vector_const_void_star &input_items,
     gr_vector_void_star &output_items)
 {
+    gr::thread::scoped_lock lock(d_setlock);  // require mutex with the setters called by the control thread
+
     auto *out = reinterpret_cast<Gnss_Synchro *>(output_items[0]);
     const auto *in = reinterpret_cast<const Gnss_Synchro *>(input_items[0]);
 

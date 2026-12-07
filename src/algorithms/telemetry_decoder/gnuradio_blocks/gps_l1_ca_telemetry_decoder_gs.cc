@@ -249,6 +249,7 @@ bool gps_l1_ca_telemetry_decoder_gs::gps_word_parityCheck(uint32_t gpsword)
 
 void gps_l1_ca_telemetry_decoder_gs::set_satellite(const Gnss_Satellite &satellite)
 {
+    gr::thread::scoped_lock lock(d_setlock);  // require mutex with work function called by the scheduler
     if (d_system == L1LnavSystem::GPS)
         {
             d_nav = std::make_unique<Gps_Navigation_Message>(LnavSystem::GPS);
@@ -559,7 +560,6 @@ void gps_l1_ca_telemetry_decoder_gs::reset()
 
 void gps_l1_ca_telemetry_decoder_gs::check_tlm_separation(uint64_t sample_stamp)
 {
-    gr::thread::scoped_lock lock(d_setlock);
     if (d_stat < 2 && d_sent_tlm_failed_msg == false)
         {
             if ((d_sample_counter - d_last_valid_preamble) > d_max_symbols_without_valid_frame)
@@ -582,7 +582,6 @@ void gps_l1_ca_telemetry_decoder_gs::check_tlm_separation(uint64_t sample_stamp)
 
 void gps_l1_ca_telemetry_decoder_gs::frame_synchronization(const Gnss_Synchro &current_gs)
 {
-    gr::thread::scoped_lock lock(d_setlock);
     switch (d_stat)
         {
         case 0:  // no preamble information
@@ -687,9 +686,8 @@ void gps_l1_ca_telemetry_decoder_gs::frame_synchronization(const Gnss_Synchro &c
 }
 
 
-bool gps_l1_ca_telemetry_decoder_gs::is_PLL_180_deg_phase_locked()
+bool gps_l1_ca_telemetry_decoder_gs::is_PLL_180_deg_phase_locked() const
 {
-    gr::thread::scoped_lock lock(d_setlock);
     return d_flag_PLL_180_deg_phase_locked;
 }
 
@@ -697,6 +695,8 @@ bool gps_l1_ca_telemetry_decoder_gs::is_PLL_180_deg_phase_locked()
 int gps_l1_ca_telemetry_decoder_gs::general_work(int noutput_items __attribute__((unused)), gr_vector_int &ninput_items __attribute__((unused)),
     gr_vector_const_void_star &input_items, gr_vector_void_star &output_items)
 {
+    gr::thread::scoped_lock lock(d_setlock);  // require mutex with the setters called by the control thread
+
     auto **out = reinterpret_cast<Gnss_Synchro **>(&output_items[0]);            // Get the output buffer pointer
     const auto **in = reinterpret_cast<const Gnss_Synchro **>(&input_items[0]);  // Get the input buffer pointer
 

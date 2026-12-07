@@ -48,6 +48,7 @@ private:
     friend beidou_b2a_telemetry_decoder_gs_sptr beidou_b2a_make_telemetry_decoder_gs(
         const Gnss_Satellite& satellite, const Tlm_Conf& conf);
     beidou_b2a_telemetry_decoder_gs(const Gnss_Satellite& satellite, const Tlm_Conf& conf);
+    void reset_decoder_state();
     void publish_navigation(double cn0_db_hz);
     bool try_decode_frame();
     bool preamble_detected() const;

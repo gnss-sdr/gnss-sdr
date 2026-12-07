@@ -73,7 +73,7 @@ private:
 
     void check_tlm_separation(uint64_t sample_stamp);
     void frame_synchronization(const Gnss_Synchro &current_gs);
-    bool is_PLL_180_deg_phase_locked();
+    bool is_PLL_180_deg_phase_locked() const;
     bool gps_word_parityCheck(uint32_t gpsword);
     bool decode_subframe(double cn0, bool flag_invert);
     bool is_tow_consistent(uint32_t decoded_tow_s);

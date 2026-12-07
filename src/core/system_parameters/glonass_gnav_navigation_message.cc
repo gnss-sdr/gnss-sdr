@@ -361,6 +361,38 @@ uint32_t Glonass_Gnav_Navigation_Message::get_frame_number(uint32_t satellite_sl
 }
 
 
+void Glonass_Gnav_Navigation_Message::clear_ephemeris_string_flags()
+{
+    flag_ephemeris_str_1 = false;
+    flag_ephemeris_str_2 = false;
+    flag_ephemeris_str_3 = false;
+    flag_ephemeris_str_4 = false;
+}
+
+
+void Glonass_Gnav_Navigation_Message::clear_almanac_string_flags()
+{
+    flag_almanac_str_6 = false;
+    flag_almanac_str_7 = false;
+    flag_almanac_str_8 = false;
+    flag_almanac_str_9 = false;
+    flag_almanac_str_10 = false;
+    flag_almanac_str_11 = false;
+    flag_almanac_str_12 = false;
+    flag_almanac_str_13 = false;
+    flag_almanac_str_14 = false;
+    flag_almanac_str_15 = false;
+}
+
+
+void Glonass_Gnav_Navigation_Message::forget_received_strings()
+{
+    clear_ephemeris_string_flags();
+    clear_almanac_string_flags();
+    d_frame_ID = 0;
+}
+
+
 int32_t Glonass_Gnav_Navigation_Message::string_decoder(const std::string& frame_string)
 {
     int32_t J = 0;
@@ -373,11 +405,28 @@ int32_t Glonass_Gnav_Navigation_Message::string_decoder(const std::string& frame
     flag_CRC_test = CRC_test(string_bits);
     if (flag_CRC_test == false)
         {
+            // A lost string breaks the ephemeris and the almanac pair being received
+            forget_received_strings();
             return 0;
         }
 
     // Decode all 15 string messages
     d_string_ID = static_cast<uint32_t>(read_navigation_unsigned(string_bits, STRING_ID));
+    if (d_string_ID < 1 || d_string_ID > 5)
+        {
+            // Only consecutive strings 1 to 5 make an ephemeris
+            clear_ephemeris_string_flags();
+        }
+    else
+        {
+            // The frame number is taken from the almanac strings of each frame
+            d_frame_ID = 0;
+        }
+    if (d_string_ID < 7 || d_string_ID % 2 == 0)
+        {
+            // Only an odd string completes the almanac pair opened by the string before it
+            clear_almanac_string_flags();
+        }
     switch (d_string_ID)
         {
         case 1:
@@ -391,6 +440,8 @@ int32_t Glonass_Gnav_Navigation_Message::string_decoder(const std::string& frame
             gnav_ephemeris.d_AXn = static_cast<double>(read_navigation_signed(string_bits, X_N_DOT_DOT)) * TWO_N30;
             gnav_ephemeris.d_Xn = static_cast<double>(read_navigation_signed(string_bits, X_N)) * TWO_N11;
 
+            // String 1 starts a new ephemeris
+            clear_ephemeris_string_flags();
             flag_ephemeris_str_1 = true;
 
             break;
@@ -518,9 +569,6 @@ int32_t Glonass_Gnav_Navigation_Message::string_decoder(const std::string& frame
             // Make sure a valid frame_ID or satellite slot number is returned
             if (d_frame_ID == 0 || i_alm_satellite_slot_number == 0 || i_alm_satellite_slot_number > GLONASS_CA_NBR_SATS)
                 {
-                    // Discard a half-received pair so the paired odd string cannot
-                    // complete a stale or foreign slot with this string's data
-                    flag_almanac_str_6 = false;
                     return 0;
                 }
             // Remember the validated slot so the paired odd string writes to the
@@ -571,9 +619,6 @@ int32_t Glonass_Gnav_Navigation_Message::string_decoder(const std::string& frame
             // Make sure a valid frame_ID or satellite slot number is returned
             if (d_frame_ID == 0 || i_alm_satellite_slot_number == 0 || i_alm_satellite_slot_number > GLONASS_CA_NBR_SATS)
                 {
-                    // Discard a half-received pair so the paired odd string cannot
-                    // complete a stale or foreign slot with this string's data
-                    flag_almanac_str_8 = false;
                     return 0;
                 }
             // Remember the validated slot so the paired odd string writes to the
@@ -619,9 +664,6 @@ int32_t Glonass_Gnav_Navigation_Message::string_decoder(const std::string& frame
             // Make sure a valid frame_ID or satellite slot number is returned
             if (d_frame_ID == 0 || i_alm_satellite_slot_number == 0 || i_alm_satellite_slot_number > GLONASS_CA_NBR_SATS)
                 {
-                    // Discard a half-received pair so the paired odd string cannot
-                    // complete a stale or foreign slot with this string's data
-                    flag_almanac_str_10 = false;
                     return 0;
                 }
             // Remember the validated slot so the paired odd string writes to the
@@ -667,9 +709,6 @@ int32_t Glonass_Gnav_Navigation_Message::string_decoder(const std::string& frame
             // Make sure a valid frame_ID or satellite slot number is returned
             if (d_frame_ID == 0 || i_alm_satellite_slot_number == 0 || i_alm_satellite_slot_number > GLONASS_CA_NBR_SATS)
                 {
-                    // Discard a half-received pair so the paired odd string cannot
-                    // complete a stale or foreign slot with this string's data
-                    flag_almanac_str_12 = false;
                     return 0;
                 }
             // Remember the validated slot so the paired odd string writes to the
@@ -728,9 +767,6 @@ int32_t Glonass_Gnav_Navigation_Message::string_decoder(const std::string& frame
                     // assigned to the frame being received
                     if (get_frame_number(i_alm_satellite_slot_number) != d_frame_ID || i_alm_satellite_slot_number == 0 || i_alm_satellite_slot_number > GLONASS_CA_NBR_SATS)
                         {
-                            // Discard a half-received pair so string 15 cannot complete
-                            // a stale or foreign slot with this string's data
-                            flag_almanac_str_14 = false;
                             return 0;
                         }
                     // Remember the validated slot for the paired string 15

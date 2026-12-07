@@ -418,7 +418,10 @@ TEST(GlonassGnavNavigationMessageTest, KpLeapSecondAppliedAfterQuarterEnd)
     EXPECT_DOUBLE_EQ(gnav_nav_message.get_ephemeris().d_kp_leap_correction_s, 0.0);
 
     gnav_nav_message.string_decoder(str1_kp_b);  // tk = 03:11:00, past the event
-    gnav_nav_message.string_decoder(str5_kp);    // recomputes the TOW
+    gnav_nav_message.set_flag_ephemeris_str_2(true);
+    gnav_nav_message.set_flag_ephemeris_str_3(true);
+    gnav_nav_message.string_decoder(str4_kp);
+    gnav_nav_message.string_decoder(str5_kp);  // recomputes the TOW
 
     EXPECT_DOUBLE_EQ(gnav_nav_message.get_ephemeris().d_kp_leap_correction_s, 1.0);
     // 2460 s elapsed between the two TOW computations, plus the leap second

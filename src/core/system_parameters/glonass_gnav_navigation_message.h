@@ -174,7 +174,24 @@ public:
         flag_ephemeris_str_4 = ephemeris_str_4;
     }
 
+    /*!
+     * \brief Forgets the last ephemeris delivered, so that the next one is
+     * delivered even if it has the same t_b
+     */
+    inline void forget_delivered_ephemeris()
+    {
+        d_previous_tb = 0.0;
+    }
+
+    /*!
+     * \brief Forgets the strings received so far, so that they are not
+     * combined with strings of another frame
+     */
+    void forget_received_strings();
+
 private:
+    void clear_ephemeris_string_flags();
+    void clear_almanac_string_flags();
     uint64_t read_navigation_unsigned(const std::bitset<GLONASS_GNAV_STRING_BITS>& bits, const std::vector<std::pair<int32_t, int32_t>>& parameter) const;
     int64_t read_navigation_signed(const std::bitset<GLONASS_GNAV_STRING_BITS>& bits, const std::vector<std::pair<int32_t, int32_t>>& parameter) const;
     bool read_navigation_bool(const std::bitset<GLONASS_GNAV_STRING_BITS>& bits, const std::vector<std::pair<int32_t, int32_t>>& parameter) const;

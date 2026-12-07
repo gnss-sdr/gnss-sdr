@@ -247,12 +247,9 @@ void glonass_gnav_telemetry_decoder_gs::reset()
     // Flag_valid_word would remain true with a TOW offset by the outage duration
     d_nav.set_flag_TOW_set(false);
     d_nav.set_flag_TOW_new(false);
-    // Drop partially decoded ephemeris strings so that strings received before
-    // the outage cannot be combined with strings of a different frame
-    d_nav.set_flag_ephemeris_str_1(false);
-    d_nav.set_flag_ephemeris_str_2(false);
-    d_nav.set_flag_ephemeris_str_3(false);
-    d_nav.set_flag_ephemeris_str_4(false);
+    // Strings received before the outage cannot be combined with later ones
+    d_nav.forget_received_strings();
+    d_nav.forget_delivered_ephemeris();
     DLOG(INFO) << "Telemetry decoder reset for satellite " << d_satellite;
 }
 

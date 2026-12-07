@@ -981,7 +981,7 @@ void galileo_telemetry_decoder_gs::reset_decoder_state()
     d_TOW_week = GALILEO_TOW_MAP_INVALID_WEEK;
     d_galileo_week = GALILEO_TOW_MAP_INVALID_WEEK;
     d_galileo_week_valid = false;
-    d_fnav_nav.set_flag_TOW_set(false);
+    d_fnav_nav = Galileo_Fnav_Message();
     d_inav_nav.set_flag_TOW_set(false);
     d_inav_nav.set_TOW0_flag(false);
     d_inav_nav.init_PRN(d_satellite.get_PRN());

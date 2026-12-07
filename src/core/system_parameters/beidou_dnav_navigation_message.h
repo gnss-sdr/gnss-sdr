@@ -124,12 +124,11 @@ public:
     bool have_new_differential_corrections();
 
     /*!
-     * \brief Sets satellite PRN number
+     * \brief Sets satellite PRN number, and forgets the ephemeris subframes
+     * received so far and the last ephemeris delivered, which could belong to
+     * another satellite.
      */
-    inline void set_satellite_PRN(uint32_t prn)
-    {
-        i_satellite_PRN = prn;
-    }
+    void set_satellite_PRN(uint32_t prn);
 
     inline void set_signal_type(int32_t signal_type)
     {
@@ -165,6 +164,8 @@ private:
     void print_beidou_word_bytes(uint32_t BEIDOU_word) const;
     double wrap_dnav_sow(double sow) const;
     bool d1_ephemeris_sow_is_consistent() const;
+    bool ephemeris_differs_from_delivered(double toe) const;
+    void remember_delivered_ephemeris(double toe);
     bool format_check(std::string const& subframe) const;
     void clear_d2_ephemeris_page_flags();
     bool d2_ephemeris_page_is_expected(int32_t page_ID, double sow);
@@ -320,6 +321,17 @@ private:
     int32_t almanac_WN{};
     double d_toa2{};
 
+    int32_t d_d2_expected_page{1};
+    double d_d2_expected_sow{};
+
+    // Data set of the last ephemeris delivered
+    double d_delivered_toe{};
+    double d_delivered_toc{};
+    double d_delivered_aode{};
+    double d_delivered_aodc{};
+    int32_t d_delivered_health{};
+    bool d_ephemeris_delivered{};
+
     // System flags for data processing
     bool flag_eph_valid{};
     bool flag_utc_model_valid{};
@@ -331,7 +343,6 @@ private:
     bool flag_d1_sf5{};
     bool flag_new_SOW_available{};
     bool flag_crc_test{};
-    double d_previous_aode{-1.0};
 
     // bool flag_d1_sf5_p7{};   // D1 NAV Message, Subframe 5, Page 09 decoded indicator
     // bool flag_d1_sf5_p8{};   // D1 NAV Message, Subframe 5, Page 09 decoded indicator
@@ -349,8 +360,6 @@ private:
     bool flag_sf1_p9{};   // D2 NAV Message, Subframe 1, Page 9 decoded indicator
     bool flag_sf1_p10{};  // D2 NAV Message, Subframe 1, Page 10 decoded indicator
     bool flag_d2_ephemeris_collection_started{};
-    int32_t d_d2_expected_page{1};
-    double d_d2_expected_sow{};
 };
 
 

@@ -74,6 +74,12 @@ private:
     // Callers must hold d_setlock while resetting or checking decoder state.
     void reset_decoder_state();
     void check_tlm_separation(uint64_t sample_stamp);
+    // Correlation of the preamble with the history symbols starting at offset
+    int32_t preamble_correlation(uint32_t offset) const;
+    // Polarity of a preamble at a known position, if it can be read: the
+    // correlation reaches the threshold and, for a partial match, the soft
+    // symbol correlation has the same sign
+    bool read_preamble_polarity(uint32_t offset, int32_t threshold, bool &inverted) const;
 
     void msg_handler_read_galileo_tow_map(const pmt::pmt_t &msg);
     void clear_galileo_tow_map_entry();
@@ -151,6 +157,7 @@ private:
     bool d_sent_tlm_failed_msg;
     bool d_flag_frame_sync;
     bool d_flag_PLL_180_deg_phase_locked;
+    bool d_flag_page_inverted;  // last page part polarity that could be read (threshold, and soft correlation sign for a partial match)
     bool d_flag_preamble;
     const bool d_dump;
     const bool d_dump_mat;

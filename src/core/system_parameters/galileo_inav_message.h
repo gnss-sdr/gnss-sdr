@@ -274,24 +274,11 @@ public:
     }
 
     /*
-     * \brief Initialize PRN field so we do not need to wait for page 4.
+     * \brief Initialize PRN field so we do not need to wait for page 4, and
+     * forget the words, flags and Reed-Solomon pages received so far, which
+     * could belong to another satellite or to an older issue of data.
      */
-    inline void init_PRN(uint32_t prn)
-    {
-        SV_ID_PRN_4 = prn;
-        flag_CED = false;
-        flag_rs_recovered_ephemeris_pending = false;
-        word_5_generation = 0U;
-        reduced_ced_word_5_generation = 0U;
-        rs_recovery_word_5_generation = 0U;
-        nma_msg.PRN = prn;
-        nma_msg.mack = std::array<uint32_t, 15>{};
-        nma_msg.hkroot = std::array<uint8_t, 15>{};
-        nma_msg.page_valid = std::array<uint8_t, 15>{};
-        nma_msg.page_validity_available = false;
-        page_position_in_inav_subframe = 255;
-        nma_position_filled = std::array<int8_t, 15>{};
-    }
+    void init_PRN(uint32_t prn);
 
     /*
      * \brief Enable Reed-Solomon in Galileo E1B

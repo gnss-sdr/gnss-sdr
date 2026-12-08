@@ -72,8 +72,11 @@ set_property(TARGET acquisition_libs
 
 if(ENABLE_FPGA)
     target_link_libraries(acquisition_libs
+        PUBLIC
+            Volkgnsssdr::volkgnsssdr
         PRIVATE
             core_libs
+            Volk::volk
     )
 endif()
 

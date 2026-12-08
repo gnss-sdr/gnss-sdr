@@ -73,7 +73,6 @@ if(ENABLE_FPGA)
     target_link_libraries(acquisition_adapters
         PRIVATE
             algorithms_libs
-            Volk::volk
     )
 endif()
 

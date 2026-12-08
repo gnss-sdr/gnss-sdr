@@ -206,12 +206,12 @@ private:
     uint64_t deterministic_downstream_bound();
     void deterministic_forecast(gr_vector_int& ninput_items_required);
     double compute_T_rx_s(const Gnss_Synchro& a) const;
-    bool interp_trk_obs(Gnss_Synchro& interpolated_obs, uint32_t ch, uint64_t rx_clock) const;
+    bool interp_trk_obs(Gnss_Synchro& interpolated_obs, uint32_t ch, uint64_t rx_clock, double* interp_tow_offset_ms = nullptr) const;
     bool has_fresh_trk_data(uint32_t ch, uint64_t rx_clock) const;
     void update_TOW(const std::vector<Gnss_Synchro>& data);
     void set_T_rx_TOW_ms(uint32_t tow_ms);
     bool rx_time_is_on_hold() const;
-    void compute_pranges(std::vector<Gnss_Synchro>& data) const;
+    void compute_pranges(std::vector<Gnss_Synchro>& data, const std::vector<double>& interp_tow_offset_ms) const;
     void smooth_pseudoranges(std::vector<Gnss_Synchro>& data);
     void detect_cycle_slips(std::vector<Gnss_Synchro>& data, uint64_t rx_clock);
 

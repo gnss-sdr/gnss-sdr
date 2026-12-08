@@ -139,6 +139,75 @@ int rtklib_satellite_number(const Gnss_Synchro &observable)
 }
 
 
+// Sets the week of the epoch from the reference times of the ephemerides in use
+void set_epoch_week(std::vector<obsd_t> &obs, int n_obs,
+    const std::vector<eph_t> &eph, int n_eph,
+    const std::vector<geph_t> &geph, int n_geph)
+{
+    constexpr double week_s = 604800.0;
+    std::map<int64_t, int> votes;  // weeks from the time of the first observation
+    for (int i = 0; i < n_obs; i++)
+        {
+            const gtime_t *toe = nullptr;
+            for (int j = 0; j < n_eph && toe == nullptr; j++)
+                {
+                    if (eph[j].sat == obs[i].sat)
+                        {
+                            toe = &eph[j].toe;
+                        }
+                }
+            for (int j = 0; j < n_geph && toe == nullptr; j++)
+                {
+                    if (geph[j].sat == obs[i].sat)
+                        {
+                            toe = &geph[j].toe;
+                        }
+                }
+            if (toe == nullptr || toe->time == 0)
+                {
+                    continue;
+                }
+            const gtime_t epoch = timeadd(obs[i].time, -week_s * std::round(timediff(obs[i].time, *toe) / week_s));
+            votes[std::llround(timediff(epoch, obs[0].time) / week_s)]++;
+        }
+    if (votes.empty())
+        {
+            return;
+        }
+    // the latest one, if tied
+    auto best = votes.cbegin();
+    for (auto it = votes.cbegin(); it != votes.cend(); ++it)
+        {
+            if (it->second >= best->second)
+                {
+                    best = it;
+                }
+        }
+    const gtime_t reference = obs[0].time;
+    for (int i = 0; i < n_obs; i++)
+        {
+            const int64_t weeks = best->first - std::llround(timediff(obs[i].time, reference) / week_s);
+            obs[i].time.time += static_cast<time_t>(weeks * 604800);
+        }
+}
+
+
+// UTC from the broadcast leap seconds: dt_ls until the end of day dn of week wn_lsf, dt_lsf after it
+gtime_t broadcast_gpst2utc(gtime_t t, int dt_ls, int wn_lsf, int dn, int dt_lsf)
+{
+    int week = 0;
+    time2gpst(t, &week);
+    // wn_lsf is known modulo 256
+    const int event_week = week + ((wn_lsf - week) % 256 + 384) % 256 - 128;
+    const gtime_t utc_lsf = timeadd(t, -dt_lsf);
+    if (timediff(utc_lsf, gpst2time(event_week, dn * 86400.0)) >= 0.0)
+        {
+            return utc_lsf;
+        }
+    return timeadd(t, -dt_ls);
+}
+
+
 // Why pntpos() left a satellite out of the single-point solution
 const char *single_point_exclusion_text(int reason)
 {
@@ -3718,6 +3787,8 @@ bool Rtklib_Solver::get_PVT(const std::map<int, Gnss_Synchro> &gnss_observables_
                 }
         }
 
+    set_epoch_week(d_obs_data, valid_obs + glo_valid_obs, eph_data, valid_obs, geph_data, glo_valid_obs);
+
     int navigation_ephemerides = valid_obs;
     if (d_rtk.opt.sateph == EPHOPT_SBAS)
         {
@@ -4224,7 +4295,33 @@ bool Rtklib_Solver::get_PVT(const std::map<int, Gnss_Synchro> &gnss_observables_
                     // states (dtr[1..3]) and pvt_sol.time already holds the uncorrected epoch.
                     const double dtr0_s = is_ppp_solution ? pvt_sol.dtr[0] / SPEED_OF_LIGHT_M_S : pvt_sol.dtr[0];
                     const gtime_t rtklib_time = timeadd(pvt_sol.time, dtr0_s);  // uncorrected rx time
-                    const gtime_t rtklib_utc_time = gpst2utc(rtklib_time);
+                    // week that goes with the RX_time of the observables
+                    int rx_week = 0;
+                    const double rx_tow_s = time2gpst(rtklib_time, &rx_week);
+                    rx_week += static_cast<int>(std::lround((rx_tow_s - gnss_observables_map.cbegin()->second.RX_time) / 604800.0));
+                    // broadcast leap seconds, if received
+                    const Gps_Utc_Model *utc_model = nullptr;
+                    for (const Gps_Utc_Model *model : {static_cast<const Gps_Utc_Model *>(&gps_utc_model), static_cast<const Gps_Utc_Model *>(&gps_cnav_utc_model),
+                             static_cast<const Gps_Utc_Model *>(&qzss_utc_model), static_cast<const Gps_Utc_Model *>(&qzss_cnav_utc_model)})
+                        {
+                            if (utc_model == nullptr && model->valid)
+                                {
+                                    utc_model = model;
+                                }
+                        }
+                    gtime_t rtklib_utc_time;
+                    if (utc_model != nullptr)
+                        {
+                            rtklib_utc_time = broadcast_gpst2utc(rtklib_time, utc_model->DeltaT_LS, utc_model->WN_LSF, utc_model->DN, utc_model->DeltaT_LSF);
+                        }
+                    else if (galileo_utc_model.flag_utc_model)
+                        {
+                            rtklib_utc_time = broadcast_gpst2utc(rtklib_time, galileo_utc_model.Delta_tLS, galileo_utc_model.WN_LSF, galileo_utc_model.DN, galileo_utc_model.Delta_tLSF);
+                        }
+                    else
+                        {
+                            rtklib_utc_time = gpst2utc(rtklib_time);
+                        }
                     boost::posix_time::ptime p_time = boost::posix_time::from_time_t(rtklib_utc_time.time);
                     p_time += boost::posix_time::microseconds(static_cast<long>(round(rtklib_utc_time.sec * 1e6)));  // NOLINT(google-runtime-int)
 
@@ -4239,7 +4336,7 @@ bool Rtklib_Solver::get_PVT(const std::map<int, Gnss_Synchro> &gnss_observables_
                     // TOW
                     d_monitor_pvt.TOW_at_current_symbol_ms = gnss_observables_map.cbegin()->second.TOW_at_current_symbol_ms;
                     // WEEK
-                    d_monitor_pvt.week = adjgpsweek(d_nav_data.eph[0].week, this->get_ref_gps_week());
+                    d_monitor_pvt.week = rx_week;
                     // PVT GPS time
                     d_monitor_pvt.RX_time = gnss_observables_map.cbegin()->second.RX_time;
                     // User clock offset [s]
@@ -4498,7 +4595,7 @@ bool Rtklib_Solver::get_PVT(const std::map<int, Gnss_Synchro> &gnss_observables_
                                     tmp_uint32 = gnss_observables_map.cbegin()->second.TOW_at_current_symbol_ms;
                                     d_dump_file.write(reinterpret_cast<char *>(&tmp_uint32), sizeof(uint32_t));
                                     // WEEK
-                                    tmp_uint32 = adjgpsweek(d_nav_data.eph[0].week, this->get_ref_gps_week());
+                                    tmp_uint32 = rx_week;
                                     d_dump_file.write(reinterpret_cast<char *>(&tmp_uint32), sizeof(uint32_t));
                                     // PVT GPS time
                                     tmp_double = gnss_observables_map.cbegin()->second.RX_time;

@@ -3065,6 +3065,14 @@ void Rinex_Printer::print_rinex_annotation(const Rtklib_Solver* pvt_solver,
             return;
         }
 
+    // the week of the PVT solution: the first ephemeris of a map can be an old one
+    if (pvt_solver->pvt_sol.time.time != 0)
+        {
+            const boost::posix_time::ptime solution_time = boost::posix_time::from_time_t(pvt_solver->pvt_sol.time.time);
+            const auto weeks = std::lround(static_cast<double>((system_time - solution_time).total_seconds()) / 604800.0);
+            system_time -= boost::posix_time::hours(168 * weeks);
+        }
+
     // Continuous week number used to expand the truncated week numbers of the
     // Galileo UTC and GGTO parameters
     const int32_t galileo_ref_week = has_galileo_eph ? galileo_continuous_week(galileo_ephemeris_iter->second.WN) : continuous_gps_week(system_time);
@@ -3625,6 +3633,7 @@ void Rinex_Printer::log_rinex_nav_v4_aux_records(const Rtklib_Solver* pvt_solver
                                                                                (iono.Region5_flag ? 1U : 0U));
                             Galileo_Ephemeris iono_epoch = eph;
                             iono_epoch.WN = iono.WN;
+                            iono_epoch.tow = iono.tow;
                             add_ion_nequick_g_record(out, Rinex_Printer::compute_Galileo_time(iono_epoch, iono.tow),
                                 iono.ai0, iono.ai1, iono.ai2, disturbance_flags);
                             d_last_galileo_iono_signature = signature;
@@ -4853,12 +4862,8 @@ boost::posix_time::ptime Rinex_Printer::compute_GPS_time(const Gps_Ephemeris& ep
     // (see Section 3 in ftp://igs.org/pub/data/format/rinex211.txt)
     // (see Pag. 17 in ftp://igs.org/pub/data/format/rinex300.pdf)
     // No time correction here, since it will be done in the PVT processor
-    int32_t gps_week = adjgpsweek(eph.WN, d_ref_gps_week);
-    // Handle TOW rollover
-    if (obs_time < 18.0)
-        {
-            gps_week++;
-        }
+    // the broadcast week number is that of the transmission
+    const int32_t gps_week = adjgpsweek(eph.WN, d_ref_gps_week) + reference_week_offset(obs_time, static_cast<double>(eph.tow));
 
     return gps_time_to_ptime(gps_week, obs_time);
 }
@@ -4870,7 +4875,7 @@ boost::posix_time::ptime Rinex_Printer::compute_GPS_time(const Gps_CNAV_Ephemeri
     // (see Section 3 in ftp://igs.org/pub/data/format/rinex211.txt)
     // (see Pag. 17 in ftp://igs.org/pub/data/format/rinex300.pdf)
     // --??? No time correction here, since it will be done in the RINEX processor
-    return gps_time_to_ptime(eph.WN, obs_time);
+    return gps_time_to_ptime(eph.WN + reference_week_offset(obs_time, static_cast<double>(eph.tow)), obs_time);
 }
 
 
@@ -4880,7 +4885,8 @@ boost::posix_time::ptime Rinex_Printer::compute_Galileo_time(const Galileo_Ephem
     // (see Pag. 17 in ftp://igs.org/pub/data/format/rinex301.pdf)
     // --??? No time correction here, since it will be done in the RINEX processor
     const double galileo_t = obs_time;
-    const boost::posix_time::time_duration t = boost::posix_time::milliseconds(static_cast<int64_t>((galileo_t + 604800 * static_cast<double>(eph.WN)) * 1000));  //
+    const int32_t week = eph.WN + reference_week_offset(obs_time, static_cast<double>(eph.tow));
+    const boost::posix_time::time_duration t = boost::posix_time::milliseconds(static_cast<int64_t>((galileo_t + 604800 * static_cast<double>(week)) * 1000));  //
     boost::posix_time::ptime p_time(boost::gregorian::date(1999, 8, 22), t);
     return p_time;
 }

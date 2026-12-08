@@ -2795,6 +2795,15 @@ void rtklib_pvt_gs::apply_rx_clock_offset(std::map<int, Gnss_Synchro>& observabl
         {
             // all observables in the map are valid
             observables_iter->second.RX_time -= rx_clock_offset_s;
+            // seconds of week
+            if (observables_iter->second.RX_time < 0.0)
+                {
+                    observables_iter->second.RX_time += 604800.0;
+                }
+            else if (observables_iter->second.RX_time >= 604800.0)
+                {
+                    observables_iter->second.RX_time -= 604800.0;
+                }
             observables_iter->second.Pseudorange_m -= rx_clock_offset_s * SPEED_OF_LIGHT_M_S;
             const double carrier_freq_hz = carrier_frequency_hz(observables_iter->second);
             if (carrier_freq_hz > 0.0)
@@ -2848,22 +2857,13 @@ std::map<int, Gnss_Synchro> rtklib_pvt_gs::interpolate_observables(const std::ma
     // Linear interpolation: y(t) = y(t0) + (y(t1) - y(t0)) * (t - t0) / (t1 - t0)
     constexpr double GPS_WEEK_SECONDS = 604800.0;
 
-    // check TOW rollover
-    double time_factor;
-    if ((observables_map_t1.cbegin()->second.RX_time -
-            observables_map_t0.cbegin()->second.RX_time) > 0)
-        {
-            time_factor = (rx_time_s - observables_map_t0.cbegin()->second.RX_time) /
-                          (observables_map_t1.cbegin()->second.RX_time -
-                              observables_map_t0.cbegin()->second.RX_time);
-        }
-    else
-        {
-            // TOW rollover situation
-            time_factor = (GPS_WEEK_SECONDS + rx_time_s - observables_map_t0.cbegin()->second.RX_time) /
-                          (GPS_WEEK_SECONDS + observables_map_t1.cbegin()->second.RX_time -
-                              observables_map_t0.cbegin()->second.RX_time);
-        }
+    // time differences across the TOW rollover
+    const double t0_s = observables_map_t0.cbegin()->second.RX_time;
+    double interval_s = observables_map_t1.cbegin()->second.RX_time - t0_s;
+    interval_s -= GPS_WEEK_SECONDS * std::round(interval_s / GPS_WEEK_SECONDS);
+    double elapsed_s = rx_time_s - t0_s;
+    elapsed_s -= GPS_WEEK_SECONDS * std::round(elapsed_s / GPS_WEEK_SECONDS);
+    const double time_factor = interval_s != 0.0 ? elapsed_s / interval_s : 0.0;
 
     // The corrected measurements are interpolated between two independently
     // clock-corrected epochs. Interpolate their applied corrections as well.
@@ -3542,7 +3542,7 @@ int rtklib_pvt_gs::work(int noutput_items, gr_vector_const_void_star& input_item
                     bool dump_this_epoch = false;
                     if (d_enable_rx_clock_correction == false)
                         {
-                            const auto rx_time_ms = static_cast<uint32_t>(d_gnss_observables_map.cbegin()->second.RX_time * 1000.0);
+                            const auto rx_time_ms = static_cast<uint32_t>(std::llround(d_gnss_observables_map.cbegin()->second.RX_time * 1000.0));
                             dump_this_epoch = (rx_time_ms % d_output_rate_ms == 0);
                         }
                     // #### solve PVT and store the corrected observable set
@@ -3636,9 +3636,9 @@ int rtklib_pvt_gs::work(int noutput_items, gr_vector_const_void_star& input_item
                                             // ### select the rx_time and interpolate observables at that time
                                             if (!d_gnss_observables_map_t0.empty() && !d_gnss_observables_map_t1.empty())
                                                 {
-                                                    const auto t0_int_ms = static_cast<uint32_t>(d_gnss_observables_map_t0.cbegin()->second.RX_time * 1000.0);
+                                                    const auto t0_int_ms = static_cast<uint32_t>(std::llround(d_gnss_observables_map_t0.cbegin()->second.RX_time * 1000.0));
                                                     const uint32_t adjust_next_obs_interval_ms = d_observable_interval_ms - t0_int_ms % d_observable_interval_ms;
-                                                    current_RX_time_ms = t0_int_ms + adjust_next_obs_interval_ms;
+                                                    current_RX_time_ms = (t0_int_ms + adjust_next_obs_interval_ms) % 604800000U;
 
                                                     if (current_RX_time_ms % d_output_rate_ms == 0)
                                                         {
@@ -3660,7 +3660,7 @@ int rtklib_pvt_gs::work(int noutput_items, gr_vector_const_void_star& input_item
                                         {
                                             d_rinex_clock_offset_s = d_internal_pvt_solver->time_offset_referenced() ? Rx_clock_offset_s : std::numeric_limits<double>::quiet_NaN();
                                             d_rx_time = d_gnss_observables_map.begin()->second.RX_time;
-                                            current_RX_time_ms = static_cast<uint32_t>(d_rx_time * 1000.0);
+                                            current_RX_time_ms = static_cast<uint32_t>(std::llround(d_rx_time * 1000.0));
                                             if (current_RX_time_ms % d_output_rate_ms == 0)
                                                 {
                                                     flag_compute_pvt_output = true;

@@ -2128,7 +2128,7 @@ TEST_F(RinexPrinterTest, GpsObsLogDualBand)
     std::string line_sat;
     find_obs_record_lines(obsfile, "G08", line_epoch, line_sat);
 
-    std::string expected_epoch = "> 2019 04 14 00 00 00.0000000  0  3                                             ";
+    std::string expected_epoch = "> 2019 04 07 00 00 00.0000000  0  3                                             ";
     std::string expected_sat("G08  22000002.100 6         7.226 6       321.000 6        39.000    22000000.000 7         3.724 7      1534.000 7        42.000  ");
     EXPECT_EQ(0, expected_epoch.compare(line_epoch));
     EXPECT_EQ(0, expected_sat.compare(line_sat));
@@ -2336,7 +2336,7 @@ TEST_F(RinexPrinterTest, MixedObsLog)
     std::string line_sat;
     find_obs_record_lines(obsfile, "E16", line_epoch, line_sat);
 
-    std::string expected_epoch = "> 2019 04 14 00 00 00.0000000  0  7                                             ";
+    std::string expected_epoch = "> 2019 04 07 00 00 00.0000000  0  7                                             ";
     std::string expected_sat("E16  22000000.000 7         0.127 7       -20.000 7        42.000                                                                    22000000.000 6         8.292 6      1534.000 6        41.000                                                                  ");
     EXPECT_EQ(0, expected_epoch.compare(line_epoch));
     EXPECT_EQ(0, expected_sat.compare(line_sat));
@@ -2460,7 +2460,7 @@ TEST_F(RinexPrinterTest, MixedObsLogGpsGlo)
     std::string line_sat;
     find_obs_record_lines(obsfile, "R16", line_epoch, line_sat);
 
-    std::string expected_epoch = "> 2019 04 14 00 00 00.0000000  0  7                                             ";
+    std::string expected_epoch = "> 2019 04 07 00 00 00.0000000  0  7                                             ";
     std::string expected_sat("R16  22000000.000 6         8.292 6      1534.000 6        41.000    22000000.000 7         0.127 7       -20.000 7        42.000  ");
     EXPECT_EQ(0, expected_epoch.compare(line_epoch));
     EXPECT_EQ(0, expected_sat.compare(line_sat));

@@ -461,7 +461,7 @@ double hybrid_observables_gs::compute_T_rx_s(const Gnss_Synchro &a) const
 }
 
 
-bool hybrid_observables_gs::interp_trk_obs(Gnss_Synchro &interpolated_obs, uint32_t ch, uint64_t rx_clock) const
+bool hybrid_observables_gs::interp_trk_obs(Gnss_Synchro &interpolated_obs, uint32_t ch, uint64_t rx_clock, double *interp_tow_offset_ms) const
 {
     const auto history_size = static_cast<int32_t>(d_gnss_synchro_history->size(ch));
     int32_t first_not_older = 0;
@@ -540,11 +540,16 @@ bool hybrid_observables_gs::interp_trk_obs(Gnss_Synchro &interpolated_obs, uint3
                                 }
 
                             // 2nd: Linear interpolation: y(t) = y(t1) + (y(t2) - y(t1)) * (t - t1) / (t2 - t1)
-                            const double T_rx_s = static_cast<double>(rx_clock) / static_cast<double>(interpolated_obs.fs);
-
-                            const double time_factor = (T_rx_s - d_gnss_synchro_history->get(ch, t1_idx).RX_time) /
-                                                       (d_gnss_synchro_history->get(ch, t2_idx).RX_time -
-                                                           d_gnss_synchro_history->get(ch, t1_idx).RX_time);
+                            // integer sample differences: a time since start-up loses resolution in a double
+                            const Gnss_Synchro &t1 = d_gnss_synchro_history->get(ch, t1_idx);
+                            const Gnss_Synchro &t2 = d_gnss_synchro_history->get(ch, t2_idx);
+                            const double interval_samples = static_cast<double>(static_cast<int64_t>(t2.Tracking_sample_counter - t1.Tracking_sample_counter)) + (t2.Code_phase_samples - t1.Code_phase_samples);
+                            const double elapsed_samples = static_cast<double>(static_cast<int64_t>(rx_clock - t1.Tracking_sample_counter)) - t1.Code_phase_samples;
+                            if (!(interval_samples > 0.0))
+                                {
+                                    return false;
+                                }
+                            const double time_factor = elapsed_samples / interval_samples;
 
                             // CARRIER PHASE INTERPOLATION
                             // done in the late sample's polarity frame, whose PLL-180
@@ -561,10 +566,16 @@ bool hybrid_observables_gs::interp_trk_obs(Gnss_Synchro &interpolated_obs, uint3
                             interpolated_obs.Carrier_Doppler_hz = d_gnss_synchro_history->get(ch, t1_idx).Carrier_Doppler_hz + (d_gnss_synchro_history->get(ch, t2_idx).Carrier_Doppler_hz - d_gnss_synchro_history->get(ch, t1_idx).Carrier_Doppler_hz) * time_factor;
                             // TOW INTERPOLATION
                             // the TOW increment is unwrapped across the TOW rollover
-                            interpolated_obs.interp_TOW_ms = static_cast<double>(d_gnss_synchro_history->get(ch, t1_idx).TOW_at_current_symbol_ms) + static_cast<double>(tow_difference_ms(d_gnss_synchro_history->get(ch, t2_idx).TOW_at_current_symbol_ms, d_gnss_synchro_history->get(ch, t1_idx).TOW_at_current_symbol_ms)) * time_factor;
+                            const double tow_increment_ms = static_cast<double>(tow_difference_ms(t2.TOW_at_current_symbol_ms, t1.TOW_at_current_symbol_ms)) * time_factor;
+                            interpolated_obs.interp_TOW_ms = static_cast<double>(t1.TOW_at_current_symbol_ms) + tow_increment_ms;
                             if (interpolated_obs.interp_TOW_ms >= 604800000.0)
                                 {
                                     interpolated_obs.interp_TOW_ms -= 604800000.0;
+                                }
+                            if (interp_tow_offset_ms != nullptr)
+                                {
+                                    // interpolated TOW minus the TOW_at_current_symbol_ms returned
+                                    *interp_tow_offset_ms = static_cast<double>(tow_difference_ms(t1.TOW_at_current_symbol_ms, interpolated_obs.TOW_at_current_symbol_ms)) + tow_increment_ms;
                                 }
 
                             return true;
@@ -748,7 +759,7 @@ void hybrid_observables_gs::set_T_rx_TOW_ms(uint32_t tow_ms)
 }
 
 
-void hybrid_observables_gs::compute_pranges(std::vector<Gnss_Synchro> &data) const
+void hybrid_observables_gs::compute_pranges(std::vector<Gnss_Synchro> &data, const std::vector<double> &interp_tow_offset_ms) const
 {
     // std::cout.precision(17);
     // std::cout << " d_T_rx_TOW_ms: " << static_cast<double>(d_T_rx_TOW_ms) << '\n';
@@ -762,16 +773,8 @@ void hybrid_observables_gs::compute_pranges(std::vector<Gnss_Synchro> &data) con
         {
             if (it->Flag_valid_word)
                 {
-                    double traveltime_ms = current_T_rx_TOW_ms - it->interp_TOW_ms;
-                    // check TOW roll over: half a week, in ms
-                    if (traveltime_ms < -302400000.0)
-                        {
-                            traveltime_ms = 604800000.0 + current_T_rx_TOW_ms - it->interp_TOW_ms;
-                        }
-                    else if (traveltime_ms > 302400000.0)
-                        {
-                            traveltime_ms = current_T_rx_TOW_ms - 604800000.0 - it->interp_TOW_ms;
-                        }
+                    // whole milliseconds as integers: a TOW in ms loses resolution in a double
+                    const double traveltime_ms = static_cast<double>(tow_difference_ms(d_T_rx_TOW_ms, it->TOW_at_current_symbol_ms)) - interp_tow_offset_ms[static_cast<size_t>(it - data.begin())];
                     it->RX_time = current_T_rx_TOW_s;
                     if (rx_time_is_on_hold() || fabs(traveltime_ms) > max_traveltime_ms)
                         {
@@ -1544,12 +1547,13 @@ int hybrid_observables_gs::general_work(int noutput_items __attribute__((unused)
                     prepare_deterministic_epoch(d_Rx_clock_buffer.front());
                 }
             std::vector<Gnss_Synchro> epoch_data(d_nchannels_out);
+            std::vector<double> interp_tow_offset_ms(d_nchannels_out, 0.0);
             int32_t n_valid = 0;
             int32_t n_trk_only = 0;
             for (uint32_t n = 0; n < d_nchannels_out; n++)
                 {
                     Gnss_Synchro interpolated_gnss_synchro{};
-                    if (!interp_trk_obs(interpolated_gnss_synchro, n, d_Rx_clock_buffer.front()))
+                    if (!interp_trk_obs(interpolated_gnss_synchro, n, d_Rx_clock_buffer.front(), &interp_tow_offset_ms[n]))
                         {
                             // Produce an empty observation
                             interpolated_gnss_synchro = Gnss_Synchro();
@@ -1590,7 +1594,7 @@ int hybrid_observables_gs::general_work(int noutput_items __attribute__((unused)
 
             if (n_valid > 0)
                 {
-                    compute_pranges(epoch_data);
+                    compute_pranges(epoch_data, interp_tow_offset_ms);
                     set_tag_timestamp_in_sdr_timeframe(epoch_data, d_Rx_clock_buffer.front());
                     propagate_sensor_data(epoch_data);
                 }

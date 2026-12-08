@@ -107,6 +107,7 @@ galileo_telemetry_decoder_gs::galileo_telemetry_decoder_gs(const Tlm_Conf &conf,
       d_sent_tlm_failed_msg(false),
       d_flag_frame_sync(false),
       d_flag_PLL_180_deg_phase_locked(false),
+      d_flag_page_inverted(false),
       d_flag_preamble(false),
       d_dump(conf.dump),
       d_dump_mat(conf.dump_mat),
@@ -973,6 +974,7 @@ void galileo_telemetry_decoder_gs::reset_decoder_state()
     d_flag_frame_sync = false;
     d_flag_preamble = false;
     d_flag_PLL_180_deg_phase_locked = false;
+    d_flag_page_inverted = false;
     d_flag_even_word_arrived = 0;
     d_CRC_error_counter = 0;
     d_preamble_index = d_symbol_counter;
@@ -1014,6 +1016,50 @@ void galileo_telemetry_decoder_gs::set_channel(int32_t channel)
 
     configure_dump_file(d_channel, d_dump, d_dump_filename, d_dump_file);
     configure_crc_stats_channel(d_channel, d_dump_crc_stats, d_Tlm_CRC_Stats);
+}
+
+
+int32_t galileo_telemetry_decoder_gs::preamble_correlation(uint32_t offset) const
+{
+    int32_t corr_value = 0;
+    for (int32_t i = 0; i < d_samples_per_preamble; i++)
+        {
+            if (d_symbol_history[offset + i] < 0.0)  // symbols clipping
+                {
+                    corr_value -= d_preamble_samples[i];
+                }
+            else
+                {
+                    corr_value += d_preamble_samples[i];
+                }
+        }
+    return corr_value;
+}
+
+
+bool galileo_telemetry_decoder_gs::read_preamble_polarity(uint32_t offset, int32_t threshold, bool &inverted) const
+{
+    const int32_t corr_value = preamble_correlation(offset);
+    if (std::abs(corr_value) < threshold)
+        {
+            return false;
+        }
+    if (std::abs(corr_value) < d_samples_per_preamble)
+        {
+            // A partial match: the wrong symbols must not carry most of the
+            // energy, so the soft correlation must have the same sign
+            float soft_corr_value = 0.0;
+            for (int32_t i = 0; i < d_samples_per_preamble; i++)
+                {
+                    soft_corr_value += static_cast<float>(d_preamble_samples[i]) * d_symbol_history[offset + i];
+                }
+            if (soft_corr_value * static_cast<float>(corr_value) <= 0.0)
+                {
+                    return false;
+                }
+        }
+    inverted = (corr_value < 0);
+    return true;
 }
 
 
@@ -1116,70 +1162,34 @@ int galileo_telemetry_decoder_gs::general_work(int noutput_items __attribute__((
     switch (d_stat)
         {
         case 0:  // no preamble information
-            // correlate with preamble
-            if (d_symbol_history.size() > d_required_symbols)
+            // Look for two preambles exactly one period apart, with either
+            // polarity (the carrier phase may reverse between them; each page
+            // part is decoded with the polarity of its own preamble). Payload
+            // symbols can also match the preamble, so a single match is not
+            // enough; testing every match against the symbols one period
+            // later, instead of keeping a single candidate, ensures that
+            // a payload match received before the first genuine preamble does
+            // not hide it. The tested window reaches the front of the history
+            // with the next symbol, where the page decoder expects a preamble,
+            // so the page part that follows it is decoded too.
+            if (d_samples_per_preamble > 0 && d_symbol_history.size() >= d_required_symbols)
                 {
-                    // ******* preamble correlation ********
-                    for (int32_t i = 0; i < d_samples_per_preamble; i++)
+                    const uint32_t offset = static_cast<uint32_t>(d_symbol_history.size()) - d_required_symbols;
+                    corr_value = preamble_correlation(offset);
+                    const int32_t confirming_corr_value = preamble_correlation(offset + static_cast<uint32_t>(d_preamble_period_symbols));
+                    if (std::abs(corr_value) >= d_samples_per_preamble &&
+                        std::abs(confirming_corr_value) >= d_samples_per_preamble)
                         {
-                            if (d_symbol_history[i] < 0.0)  // symbols clipping
-                                {
-                                    corr_value -= d_preamble_samples[i];
-                                }
-                            else
-                                {
-                                    corr_value += d_preamble_samples[i];
-                                }
-                        }
-                    if (std::abs(corr_value) >= d_samples_per_preamble)
-                        {
-                            d_preamble_index = d_symbol_counter;  // record the preamble sample stamp
                             LOG(INFO) << "Preamble detection for Galileo satellite " << this->d_satellite << " in channel " << this->d_channel;
-                            d_stat = 1;  // enter into frame pre-detection status
-                        }
-                }
-            break;
-        case 1:  // possible preamble lock
-            // Keep the candidate until its expected confirmation point: payload
-            // symbols can also correlate with the preamble. If confirmation is
-            // missed, the next hit starts a new candidate.
-            if (d_symbol_history.size() > d_required_symbols)
-                {
-                    // ******* preamble correlation ********
-                    for (int32_t i = 0; i < d_samples_per_preamble; i++)
-                        {
-                            if (d_symbol_history[i] < 0.0)  // symbols clipping
-                                {
-                                    corr_value -= d_preamble_samples[i];
-                                }
-                            else
-                                {
-                                    corr_value += d_preamble_samples[i];
-                                }
-                        }
-                    if (std::abs(corr_value) >= d_samples_per_preamble)
-                        {
-                            if (d_symbol_counter == d_preamble_index + static_cast<uint64_t>(d_preamble_period_symbols))
-                                {
-                                    // Two hits exactly one period apart: attempt page decoding.
-                                    DLOG(INFO) << "Starting page decoder for Galileo satellite " << this->d_satellite;
-                                    d_preamble_index = d_symbol_counter;  // record the preamble sample stamp
-                                    d_CRC_error_counter = 0;
-                                    if (corr_value < 0)
-                                        {
-                                            d_flag_PLL_180_deg_phase_locked = true;
-                                        }
-                                    else
-                                        {
-                                            d_flag_PLL_180_deg_phase_locked = false;
-                                        }
-                                    d_stat = 2;
-                                }
-                            else if (d_symbol_counter > d_preamble_index + static_cast<uint64_t>(d_preamble_period_symbols))
-                                {
-                                    // The previous candidate missed confirmation.
-                                    d_preamble_index = d_symbol_counter;
-                                }
+                            DLOG(INFO) << "Starting page decoder for Galileo satellite " << this->d_satellite;
+                            // decode the page part that follows this preamble with the next symbol
+                            d_preamble_index = d_symbol_counter + 1 - static_cast<uint64_t>(d_preamble_period_symbols);
+                            d_CRC_error_counter = 0;
+                            // the first page part is decoded with the polarity of its own preamble
+                            d_flag_page_inverted = (corr_value < 0);
+                            // the output symbols are nearer to the confirming preamble
+                            d_flag_PLL_180_deg_phase_locked = (confirming_corr_value < 0);
+                            d_stat = 2;
                         }
                 }
             break;
@@ -1188,8 +1198,33 @@ int galileo_telemetry_decoder_gs::general_work(int noutput_items __attribute__((
                 {
                     // call the decoder
                     // NEW Galileo page part is received
+                    // The preamble positions are known here, so a preamble
+                    // with up to a quarter of its symbols wrong (2 of the 10
+                    // I/NAV, 3 of the 12 F/NAV, 4 of the 16 C/NAV symbols)
+                    // still sets the polarity: reading the opposite polarity
+                    // would take three quarters of the symbols wrong. A
+                    // partial match also needs the soft correlation to have
+                    // the same sign. Otherwise the polarity is kept.
+                    const int32_t polarity_threshold = d_samples_per_preamble - 2 * (d_samples_per_preamble / 4);
+                    bool inverted = false;
+                    // The output carrier phase flag follows the newest
+                    // preamble in the history, which ends next to the output
+                    // symbol (the history is full here); the preamble of the
+                    // page part to decode is one history length older.
+                    if (read_preamble_polarity(d_required_symbols - static_cast<uint32_t>(d_samples_per_preamble), polarity_threshold, inverted))
+                        {
+                            d_flag_PLL_180_deg_phase_locked = inverted;
+                        }
+                    // Decode each page part with the polarity of its own
+                    // preamble, so that a carrier phase reversal affects only
+                    // the page part in which it occurs, or with that of the
+                    // last preamble whose polarity could be read.
+                    if (read_preamble_polarity(0, polarity_threshold, inverted))
+                        {
+                            d_flag_page_inverted = inverted;
+                        }
                     // 0. fetch the symbols into an array
-                    if (d_flag_PLL_180_deg_phase_locked == false)  // normal PLL lock
+                    if (d_flag_page_inverted == false)  // normal PLL lock
                         {
                             for (uint32_t i = 0; i < d_frame_length_symbols; i++)
                                 {

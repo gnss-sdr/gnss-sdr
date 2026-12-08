@@ -251,6 +251,7 @@ void glonass_gnav_telemetry_decoder_gs::reset()
     // Strings received before the outage cannot be combined with later ones
     d_nav.forget_received_strings();
     d_nav.forget_delivered_ephemeris();
+    d_nav.forget_almanac_day();
     DLOG(INFO) << "Telemetry decoder reset for satellite " << d_satellite;
 }
 

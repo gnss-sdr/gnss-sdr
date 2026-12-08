@@ -516,6 +516,7 @@ int32_t Glonass_Gnav_Navigation_Message::string_decoder(const std::string& frame
             if (flag_ephemeris_str_4 == true)
                 {
                     gnav_utc_model.d_N_A = static_cast<double>(read_navigation_unsigned(string_bits, DAY_NUMBER_A));
+                    flag_almanac_day_valid = true;
                     gnav_utc_model.d_tau_c = static_cast<double>(read_navigation_signed(string_bits, TAU_C)) * TWO_N31;
                     gnav_utc_model.d_N_4 = static_cast<double>(read_navigation_unsigned(string_bits, N_4));
                     gnav_utc_model.d_tau_gps = static_cast<double>(read_navigation_signed(string_bits, TAU_GPS)) * TWO_N30;
@@ -860,7 +861,7 @@ bool Glonass_Gnav_Navigation_Message::have_new_utc_model()  // Check if we have 
 bool Glonass_Gnav_Navigation_Message::have_new_almanac()  // Check if we have a new almanac data set stored in the galileo navigation class
 {
     bool new_alm = false;
-    if (i_alm_satellite_slot_number == 0 || i_alm_satellite_slot_number > GLONASS_CA_NBR_SATS)
+    if (flag_almanac_day_valid == false || i_alm_satellite_slot_number == 0 || i_alm_satellite_slot_number > GLONASS_CA_NBR_SATS)
         {
             return false;
         }

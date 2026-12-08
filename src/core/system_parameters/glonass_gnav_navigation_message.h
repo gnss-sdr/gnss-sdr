@@ -184,6 +184,14 @@ public:
     }
 
     /*!
+     * \brief Holds the almanacs until the day they refer to is received again
+     */
+    inline void forget_almanac_day()
+    {
+        flag_almanac_day_valid = false;
+    }
+
+    /*!
      * \brief Forgets the strings received so far, so that they are not
      * combined with strings of another frame
      */
@@ -244,6 +252,8 @@ private:
     bool flag_almanac_str_13{};  // Flag indicating that almanac of string 13 have been received
     bool flag_almanac_str_14{};  // Flag indicating that almanac of string 14 have been received
     bool flag_almanac_str_15{};  // Flag indicating that almanac of string 15 have been received
+
+    bool flag_almanac_day_valid{};  // Flag indicating that the day of the almanacs (N_A) has been received
 
     // UTC and System Clocks Flags
     bool flag_utc_model_str_5{};  // Clock info send in string 5 of navigation data

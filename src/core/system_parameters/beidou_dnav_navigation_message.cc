@@ -107,6 +107,10 @@ void Beidou_Dnav_Navigation_Message::set_satellite_PRN(uint32_t prn)
     clear_d2_ephemeris_page_flags();
     d_ephemeris_delivered = false;
     flag_klobuchar_received = false;
+    // Almanacs wait for the week number and the AmEpID of this satellite
+    flag_new_almanac = false;
+    flag_almanac_week_valid = false;
+    i_AmEpID = 0;
 }
 
 

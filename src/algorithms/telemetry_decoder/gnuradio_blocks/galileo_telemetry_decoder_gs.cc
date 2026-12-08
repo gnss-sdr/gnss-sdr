@@ -1046,8 +1046,7 @@ bool galileo_telemetry_decoder_gs::read_preamble_polarity(uint32_t offset, int32
         }
     if (std::abs(corr_value) < d_samples_per_preamble)
         {
-            // A partial match: the wrong symbols must not carry most of the
-            // energy, so the soft correlation must have the same sign
+            // a partial match needs a soft correlation of the same sign
             float soft_corr_value = 0.0;
             for (int32_t i = 0; i < d_samples_per_preamble; i++)
                 {
@@ -1162,16 +1161,7 @@ int galileo_telemetry_decoder_gs::general_work(int noutput_items __attribute__((
     switch (d_stat)
         {
         case 0:  // no preamble information
-            // Look for two preambles exactly one period apart, with either
-            // polarity (the carrier phase may reverse between them; each page
-            // part is decoded with the polarity of its own preamble). Payload
-            // symbols can also match the preamble, so a single match is not
-            // enough; testing every match against the symbols one period
-            // later, instead of keeping a single candidate, ensures that
-            // a payload match received before the first genuine preamble does
-            // not hide it. The tested window reaches the front of the history
-            // with the next symbol, where the page decoder expects a preamble,
-            // so the page part that follows it is decoded too.
+            // look for two preambles one period apart, with either polarity
             if (d_samples_per_preamble > 0 && d_symbol_history.size() >= d_required_symbols)
                 {
                     const uint32_t offset = static_cast<uint32_t>(d_symbol_history.size()) - d_required_symbols;
@@ -1198,27 +1188,15 @@ int galileo_telemetry_decoder_gs::general_work(int noutput_items __attribute__((
                 {
                     // call the decoder
                     // NEW Galileo page part is received
-                    // The preamble positions are known here, so a preamble
-                    // with up to a quarter of its symbols wrong (2 of the 10
-                    // I/NAV, 3 of the 12 F/NAV, 4 of the 16 C/NAV symbols)
-                    // still sets the polarity: reading the opposite polarity
-                    // would take three quarters of the symbols wrong. A
-                    // partial match also needs the soft correlation to have
-                    // the same sign. Otherwise the polarity is kept.
+                    // a preamble with up to a quarter of its symbols wrong still sets the polarity
                     const int32_t polarity_threshold = d_samples_per_preamble - 2 * (d_samples_per_preamble / 4);
                     bool inverted = false;
-                    // The output carrier phase flag follows the newest
-                    // preamble in the history, which ends next to the output
-                    // symbol (the history is full here); the preamble of the
-                    // page part to decode is one history length older.
+                    // the output carrier phase flag follows the newest preamble in the history
                     if (read_preamble_polarity(d_required_symbols - static_cast<uint32_t>(d_samples_per_preamble), polarity_threshold, inverted))
                         {
                             d_flag_PLL_180_deg_phase_locked = inverted;
                         }
-                    // Decode each page part with the polarity of its own
-                    // preamble, so that a carrier phase reversal affects only
-                    // the page part in which it occurs, or with that of the
-                    // last preamble whose polarity could be read.
+                    // each page part is decoded with the polarity of its own preamble
                     if (read_preamble_polarity(0, polarity_threshold, inverted))
                         {
                             d_flag_page_inverted = inverted;

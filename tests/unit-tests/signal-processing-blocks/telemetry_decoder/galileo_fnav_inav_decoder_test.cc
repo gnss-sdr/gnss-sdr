@@ -251,8 +251,7 @@ std::string to_bit_string(uint32_t value, size_t width)
 }
 
 
-// CRC-24Q of the first frame_bits bits of crc_data, padded with zeros at
-// the start to whole bytes as the Galileo decoders do
+// CRC-24Q of the first frame_bits bits of crc_data
 uint32_t compute_galileo_crc(const std::string& crc_data, size_t frame_bits)
 {
     CRC_Galileo_test_type CRC_Galileo;
@@ -281,9 +280,7 @@ std::string cnav_has_message_bits(uint32_t page_id)
 }
 
 
-// Galileo E6-B C/NAV page without its preamble (HAS SIS ICD 1.0 Table 5):
-// reserved bits, a HAS page in operational mode (header of Table 7 and
-// the message bits of cnav_has_message_bits()), CRC and tail bits
+// Galileo E6-B C/NAV page carrying a HAS page, without its preamble
 std::string build_cnav_has_page(uint32_t message_id, uint32_t message_size, uint32_t page_id)
 {
     std::string bits(GALILEO_CNAV_PAGE_RESERVED_BITS, '0');
@@ -624,8 +621,7 @@ public:
         return symbols;
     }
 
-    // HAS pages published by an E6 decoder; the time stamp of each page is
-    // the 1-based index of the input symbol with which it was decoded
+    // HAS pages published by an E6 decoder, time-stamped with their input symbol index
     std::vector<Galileo_HAS_page> run_cnav_decoder(const std::vector<float>& symbols) const
     {
         Tlm_Conf conf;
@@ -892,13 +888,7 @@ TEST_F(Galileo_FNAV_INAV_test, FrameSyncRecoversFromFalseInitialPreamble)
 
 TEST_F(Galileo_FNAV_INAV_test, FrameSyncBeatsTelemetryWatchdogAfterFalseCandidate)
 {
-    // Reception starts mid-page, and a payload pattern matching the preamble
-    // arrives before the first genuine preamble. The payload match has no
-    // preamble one page later, so it must not delay the synchronization: the
-    // first genuine preamble is confirmed by the next one and its page is the
-    // first valid word, well before the telemetry watchdog
-    // (d_max_symbols_without_valid_frame, five F/NAV pages) asks tracking to
-    // restart the channel.
+    // A payload match before the first genuine preamble must not delay the synchronization
     const int32_t lead_in_symbols = 250;
     const auto preamble = fnav_preamble();
     const auto payload = fnav_frame();
@@ -934,9 +924,7 @@ TEST_F(Galileo_FNAV_INAV_test, InavEncoderProducesValidPages)
 
 TEST_F(Galileo_FNAV_INAV_test, InavFrameSyncDecodesFirstPage)
 {
-    // The first page part is decoded as soon as its preamble is confirmed by
-    // the next one: the time of week of the first page (odd part decoded with
-    // the preamble lookahead delay) is the first valid word.
+    // The first page is decoded as soon as the next preamble confirms it
     for (const float polarity : {1.0F, -1.0F})
         {
             SCOPED_TRACE(polarity);
@@ -952,11 +940,7 @@ TEST_F(Galileo_FNAV_INAV_test, InavFrameSyncDecodesFirstPage)
 
 TEST_F(Galileo_FNAV_INAV_test, CnavFrameSyncEmitsFirstHasPage)
 {
-    // E6-B C/NAV has 1000-symbol pages and 16-symbol preambles. The first
-    // page is decoded with the symbol that follows the preamble confirming
-    // it, so its HAS page is the first one published, and each later page
-    // follows one page period later. Each page carries the message bits it
-    // was encoded with.
+    // The HAS page of the first E6 page is published first, and one more every page period
     const int pages = 4;
     for (const float polarity : {1.0F, -1.0F})
         {
@@ -992,9 +976,7 @@ TEST_F(Galileo_FNAV_INAV_test, CnavFrameSyncEmitsFirstHasPage)
 
 TEST_F(Galileo_FNAV_INAV_test, InavFrameSyncKeepsGenuinePreambleAfterPayloadMatch)
 {
-    // Reception starts with a payload pattern that matches the preamble, less
-    // than one page part before the first genuine preamble. The genuine
-    // preamble must not be hidden by the earlier match: no page is lost.
+    // A payload match shortly before the first genuine preamble must not hide it
     const int32_t lead_in_symbols = 100;
     const auto preamble = inav_preamble();
     std::vector<float> lead_in(lead_in_symbols, -1.0F);
@@ -1016,8 +998,7 @@ TEST_F(Galileo_FNAV_INAV_test, InavFrameSyncKeepsGenuinePreambleAfterPayloadMatc
 
 TEST_F(Galileo_FNAV_INAV_test, FrameSyncDecodesAroundInvertedSecondPage)
 {
-    // The carrier phase reverses for the second page only. The first page
-    // must still be confirmed by the second preamble and decoded.
+    // The first page is decoded although the carrier phase reverses for the second one
     for (const float polarity : {1.0F, -1.0F})
         {
             SCOPED_TRACE(polarity);
@@ -1034,11 +1015,7 @@ TEST_F(Galileo_FNAV_INAV_test, FrameSyncDecodesAroundInvertedSecondPage)
 
 TEST_F(Galileo_FNAV_INAV_test, FrameSyncKeepsOutputPhaseFlagAcrossInvertedPage)
 {
-    // Only the second page (input symbols 501-1000) is inverted. The output
-    // carrier phase flag follows the newest preamble in the history, which
-    // ends one symbol before the output symbol: it is set for the output
-    // symbols 513-1012 (from the first valid word until the third preamble
-    // ends) and must not be set once tracking is back to normal.
+    // Only the second page is inverted: the flag is set for the output symbols 513-1012
     for (const float polarity : {1.0F, -1.0F})
         {
             SCOPED_TRACE(polarity);
@@ -1071,10 +1048,7 @@ TEST_F(Galileo_FNAV_INAV_test, FrameSyncKeepsOutputPhaseFlagAcrossInvertedPage)
 
 TEST_F(Galileo_FNAV_INAV_test, FrameSyncFlagsOutputPhaseFromConfirmingPreamble)
 {
-    // Reception is inverted from the second page on (input symbols 501 to the
-    // end). The first valid output symbol (513) already follows the
-    // confirming, inverted preamble: every valid output symbol is flagged,
-    // although the first page is decoded with its own, normal polarity.
+    // Inverted from the second page on: every valid output symbol is flagged
     for (const float polarity : {1.0F, -1.0F})
         {
             SCOPED_TRACE(polarity);
@@ -1095,11 +1069,7 @@ TEST_F(Galileo_FNAV_INAV_test, FrameSyncFlagsOutputPhaseFromConfirmingPreamble)
 
 TEST_F(Galileo_FNAV_INAV_test, InavFrameSyncFlagsOutputPhaseFromConfirmingPreamble)
 {
-    // Reception is inverted from the second page part on (input symbols 251
-    // to the end), and the third and fourth preambles have three wrong
-    // symbols each, so the output carrier phase flag cannot be refreshed before the
-    // first valid word (output symbol 761): it must come from the confirming
-    // preamble. Every valid output symbol is flagged.
+    // With the next preambles damaged, the flag comes from the confirming preamble
     const auto part = static_cast<size_t>(GALILEO_INAV_PAGE_PART_SYMBOLS);
     for (const float polarity : {1.0F, -1.0F})
         {
@@ -1126,10 +1096,7 @@ TEST_F(Galileo_FNAV_INAV_test, InavFrameSyncFlagsOutputPhaseFromConfirmingPreamb
 
 TEST_F(Galileo_FNAV_INAV_test, FrameSyncFollowsDamagedButClearPreamblePolarity)
 {
-    // Only the third page (input symbols 1001-1500) is inverted, and the
-    // fourth page is back to normal with one wrong preamble symbol
-    // (correlation 10 of 12). That preamble must still clear the output
-    // carrier phase flag: it is set for the output symbols 1013-1512 only.
+    // A preamble with one wrong symbol still clears the flag after an inverted page
     const auto page = static_cast<size_t>(GALILEO_FNAV_SYMBOLS_PER_PAGE);
     for (const float polarity : {1.0F, -1.0F})
         {
@@ -1165,9 +1132,7 @@ TEST_F(Galileo_FNAV_INAV_test, FrameSyncFollowsDamagedButClearPreamblePolarity)
 
 TEST_F(Galileo_FNAV_INAV_test, FrameSyncDecodesPageWithDamagedButClearPreamble)
 {
-    // The first two pages cannot be decoded, and only the third page is
-    // inverted, with one wrong preamble symbol (correlation -10 of 12). The
-    // third page must be decoded with the polarity of its own preamble.
+    // An inverted page with one wrong preamble symbol is decoded with its own polarity
     const auto page = static_cast<size_t>(GALILEO_FNAV_SYMBOLS_PER_PAGE);
     for (const float polarity : {1.0F, -1.0F})
         {
@@ -1188,12 +1153,7 @@ TEST_F(Galileo_FNAV_INAV_test, FrameSyncDecodesPageWithDamagedButClearPreamble)
 
 TEST_F(Galileo_FNAV_INAV_test, FrameSyncIgnoresWeakOpposingPreambleSymbols)
 {
-    // The carrier is continuous. In the fourth preamble (input symbols
-    // 1501-1512), the first three symbols match with magnitude 1 and the
-    // other nine oppose with magnitude 0.01: the hard correlation is -6 (the
-    // polarity threshold) but the soft correlation is +2.91. The polarity
-    // must not change: no output symbol is flagged (all are with the
-    // opposite overall polarity).
+    // Weak opposing symbols in a preamble do not change the polarity
     const auto page = static_cast<size_t>(GALILEO_FNAV_SYMBOLS_PER_PAGE);
     for (const float polarity : {1.0F, -1.0F})
         {
@@ -1218,8 +1178,7 @@ TEST_F(Galileo_FNAV_INAV_test, FrameSyncIgnoresWeakOpposingPreambleSymbols)
 
 TEST_F(Galileo_FNAV_INAV_test, UnknownFrameTypeNeverSynchronizes)
 {
-    // An unknown frame type has no preamble: the decoder must pass the
-    // symbols through without synchronizing.
+    // An unknown frame type has no preamble: symbols pass through without synchronizing
     Tlm_Conf conf;
     auto decoder = galileo_make_telemetry_decoder_gs(conf, 4);
     decoder->set_satellite(Gnss_Satellite("Galileo", 1));
@@ -1231,12 +1190,7 @@ TEST_F(Galileo_FNAV_INAV_test, UnknownFrameTypeNeverSynchronizes)
 
 TEST_F(Galileo_FNAV_INAV_test, FrameSyncKeepsPagePolarityAcrossDamagedPreamble)
 {
-    // The first two pages cannot be decoded, the carrier phase reverses at the
-    // second page, the third page stays inverted but seven symbols of its
-    // preamble are wrong (correlation of the wrong sign, below the polarity
-    // threshold), and the fourth page is back to normal. The third page must
-    // be decoded with the polarity of the second preamble, the last one above
-    // the threshold.
+    // A page with an unreadable preamble is decoded with the last polarity that could be read
     const auto page = static_cast<size_t>(GALILEO_FNAV_SYMBOLS_PER_PAGE);
     for (const float polarity : {1.0F, -1.0F})
         {
@@ -1260,9 +1214,7 @@ TEST_F(Galileo_FNAV_INAV_test, FrameSyncKeepsPagePolarityAcrossDamagedPreamble)
 
 TEST_F(Galileo_FNAV_INAV_test, FrameSyncDecodesInvertedPageWithItsOwnPolarity)
 {
-    // The first page cannot be decoded and the carrier phase reverses for the
-    // second page only: the second page must be decoded with the polarity of
-    // its own preamble.
+    // An inverted second page is decoded with the polarity of its own preamble
     for (const float polarity : {1.0F, -1.0F})
         {
             SCOPED_TRACE(polarity);
@@ -1280,9 +1232,7 @@ TEST_F(Galileo_FNAV_INAV_test, FrameSyncDecodesInvertedPageWithItsOwnPolarity)
 
 TEST_F(Galileo_FNAV_INAV_test, InavFrameSyncDecodesInvertedPageWithItsOwnPolarity)
 {
-    // The odd part of the first page cannot be decoded and the carrier phase
-    // reverses for the second page only: both parts of the second page must
-    // be decoded with the polarity of their own preambles.
+    // Both parts of an inverted page are decoded with the polarity of their own preambles
     for (const float polarity : {1.0F, -1.0F})
         {
             SCOPED_TRACE(polarity);
@@ -1301,11 +1251,7 @@ TEST_F(Galileo_FNAV_INAV_test, InavFrameSyncDecodesInvertedPageWithItsOwnPolarit
 
 TEST_F(Galileo_FNAV_INAV_test, FrameSyncAfterResetIgnoresStaleHistory)
 {
-    // Stop while searching, with a preamble at the front of the history, and
-    // resume with a stream whose first preamble-like pattern lies one period
-    // after it, followed by the genuine pages at another phase. Symbols left
-    // in the history would pair with that pattern and synchronize on the
-    // wrong phase.
+    // Symbols left in the history must not pair with a preamble-like pattern received after a reset
     const auto old_symbols = fnav_symbols(6);
     const int32_t lead_in_symbols = 250;
     const int32_t stop_symbol = 300;
@@ -1337,9 +1283,7 @@ TEST_F(Galileo_FNAV_INAV_test, FrameSyncAfterResetIgnoresStaleHistory)
 TEST_F(Galileo_FNAV_INAV_test, ResetAndSatelliteChangeRestartFrameSearch)
 {
     const auto symbols = fnav_symbols(6);
-    // Stop while searching (partial history), right after the first decoded
-    // page, and after several decoded pages. Both entry points must discard
-    // the old history and time before resuming.
+    // Stop while searching, after the first decoded page, and after several pages
     for (const size_t stop_symbol : {300U, 600U, 1700U})
         {
             for (const bool change_satellite : {false, true})
@@ -1359,9 +1303,7 @@ TEST_F(Galileo_FNAV_INAV_test, ResetAndSatelliteChangeRestartFrameSearch)
                             decoder->reset();
                         }
                     const auto sink = run_fnav_decoder(symbols, decoder);
-                    // Buffer one page, confirm the first preamble with the
-                    // second one, and decode the first page, with the preamble
-                    // lookahead delay.
+                    // The first page is decoded when the second preamble confirms it
                     EXPECT_EQ(sink->first_symbol(), static_cast<uint64_t>(GALILEO_FNAV_SYMBOLS_PER_PAGE + GALILEO_FNAV_PREAMBLE_LENGTH_BITS + 1));
                 }
         }

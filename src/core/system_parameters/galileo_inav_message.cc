@@ -82,6 +82,7 @@ void Galileo_Inav_Message::init_PRN(uint32_t prn)
     flag_ephemeris_3 = false;
     flag_ephemeris_4 = false;
     flag_all_ephemeris = false;
+    flag_ephemeris_word_5 = false;
     flag_iono_and_GST = false;
     forget_almanac_words();
     flag_all_almanac = false;
@@ -291,7 +292,12 @@ void Galileo_Inav_Message::split_page(std::string page_string, int32_t flag_even
 // C: tells if W1-->W4 available from same block
 bool Galileo_Inav_Message::have_new_ephemeris()  // Check if we have a new ephemeris stored in the galileo navigation class
 {
-    if ((flag_ephemeris_1 == true) && (flag_ephemeris_2 == true) && (flag_ephemeris_3 == true) && (flag_ephemeris_4 == true) && (flag_iono_and_GST == true))
+    const bool word_5_available = flag_ephemeris_word_5;
+    if (flag_all_ephemeris == true)
+        {
+            flag_ephemeris_word_5 = false;  // word 5 only waits for the first ephemeris
+        }
+    if ((flag_ephemeris_1 == true) && (flag_ephemeris_2 == true) && (flag_ephemeris_3 == true) && (flag_ephemeris_4 == true) && (word_5_available == true))
         {
             // if all ephemeris pages have the same IOD, then they belong to the same block
             if ((IOD_nav_1 == IOD_nav_2) && (IOD_nav_3 == IOD_nav_4) && (IOD_nav_1 == IOD_nav_3))
@@ -301,6 +307,7 @@ bool Galileo_Inav_Message::have_new_ephemeris()  // Check if we have a new ephem
                     flag_ephemeris_2 = false;  // clear the flag
                     flag_ephemeris_3 = false;  // clear the flag
                     flag_ephemeris_4 = false;  // clear the flag
+                    flag_ephemeris_word_5 = false;
                     flag_all_ephemeris = true;
                     IOD_ephemeris = IOD_nav_1;
                     flag_rs_recovered_ephemeris_pending = false;
@@ -1235,6 +1242,7 @@ int32_t Galileo_Inav_Message::page_jk_decoder(const char* data_jk)
             spare_5 = static_cast<double>(read_navigation_unsigned(data_jk_bits, SPARE_5_BIT));
             DLOG(INFO) << "spare_5= " << spare_5;
             flag_iono_and_GST = true;  // set to false externally
+            flag_ephemeris_word_5 = true;
             flag_iono_model_valid = true;
             ++word_5_generation;
             flag_TOW_set = true;  // set to false externally

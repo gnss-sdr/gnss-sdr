@@ -278,6 +278,8 @@ private:
     bool flag_ephemeris_2{};    // Flag indicating that ephemeris 2/3 (word 3) have been received
     bool flag_ephemeris_3{};    // Flag indicating that ephemeris 3/3 (word 4) have been received
 
+    bool flag_ephemeris_page_1{};  // Flag indicating that page 1 is available to complete an ephemeris
+
     bool flag_iono_and_GST{};  // Flag indicating that ionospheric and GST parameters (word 1) have been received
     bool flag_iono_model_valid{};
     bool flag_TOW_1{};

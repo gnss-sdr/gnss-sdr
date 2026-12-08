@@ -512,6 +512,8 @@ private:
     bool flag_ephemeris_3{};    // Flag indicating that ephemeris 3/4 (word 3) have been received
     bool flag_ephemeris_4{};    // Flag indicating that ephemeris 4/4 (word 4) have been received
 
+    bool flag_ephemeris_word_5{};  // Flag indicating that word 5 is available to complete an ephemeris
+
     bool flag_iono_and_GST{};  // Flag indicating that ionospheric and GST parameters (word 5) have been received
     bool flag_iono_model_valid{};
     bool flag_TOW_5{};

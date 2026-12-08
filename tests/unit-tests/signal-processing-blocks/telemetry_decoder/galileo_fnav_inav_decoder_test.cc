@@ -16,7 +16,9 @@
  * -----------------------------------------------------------------------------
  */
 
+#include "Galileo_CNAV.h"
 #include "galileo_fnav_message.h"
+#include "galileo_has_page.h"
 #include "galileo_inav_message.h"
 #include "galileo_telemetry_decoder_gs.h"
 #include "gnss_sdr_make_unique.h"  // for std::make_unique in C++11
@@ -29,6 +31,7 @@
 #include <gnuradio/sync_block.h>
 #include <gnuradio/top_block.h>
 #include <gtest/gtest.h>
+#include <pmt/pmt.h>
 #include <algorithm>  // for copy
 #include <array>
 #include <atomic>
@@ -38,11 +41,26 @@
 #include <cstdint>
 #include <exception>
 #include <iterator>  // for std::back_inserter
+#include <memory>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <unistd.h>
 #include <utility>
 #include <vector>
+
+#if HAS_GENERIC_LAMBDA
+#else
+#include <boost/bind/bind.hpp>
+#endif
+
+#if PMT_USES_BOOST_ANY
+#include <boost/any.hpp>
+namespace wht = boost;
+#else
+#include <any>
+namespace wht = std;
+#endif
 
 
 namespace
@@ -53,11 +71,13 @@ constexpr uint64_t FNAV_TEST_SAMPLES_PER_SYMBOL = 20;
 class GalileoFnavTestSource : public gr::sync_block
 {
 public:
-    explicit GalileoFnavTestSource(const std::vector<float>& symbols)
+    explicit GalileoFnavTestSource(const std::vector<float>& symbols, const std::string& signal = "5X", int64_t fs = 1000)
         : gr::sync_block("galileo_fnav_test_source",
               gr::io_signature::make(0, 0, 0),
               gr::io_signature::make(1, 1, sizeof(Gnss_Synchro))),
-          d_symbols(symbols)
+          d_symbols(symbols),
+          d_signal(signal),
+          d_fs(fs)
     {
     }
 
@@ -73,22 +93,65 @@ public:
             {
                 out[i] = Gnss_Synchro{};
                 out[i].System = 'E';
-                out[i].Signal[0] = '5';
-                out[i].Signal[1] = 'X';
+                out[i].Signal[0] = d_signal[0];
+                out[i].Signal[1] = d_signal[1];
                 out[i].PRN = 1;
                 out[i].Prompt_I = d_symbols[d_offset++];
                 out[i].CN0_dB_hz = 50.0;
-                out[i].fs = 1000;
+                out[i].fs = d_fs;
                 out[i].Tracking_sample_counter = d_offset * FNAV_TEST_SAMPLES_PER_SYMBOL;
                 out[i].Flag_valid_symbol_output = true;
-                out[i].correlation_length_ms = 20;
+                out[i].correlation_length_ms = d_signal == "1B" ? 4 : (d_signal == "E6" ? 1 : 20);
             }
         return count;
     }
 
 private:
     const std::vector<float> d_symbols;
+    const std::string d_signal;
+    const int64_t d_fs;
     size_t d_offset{0};
+};
+
+
+// Collects the HAS pages that the E6 telemetry decoder publishes
+class GalileoHasPageTestSink : public gr::block
+{
+public:
+    GalileoHasPageTestSink()
+        : gr::block("galileo_has_page_test_sink",
+              gr::io_signature::make(0, 0, 0),
+              gr::io_signature::make(0, 0, 0))
+    {
+        this->message_port_register_in(pmt::mp("E6_HAS_from_TLM"));
+        this->set_msg_handler(pmt::mp("E6_HAS_from_TLM"),
+#if HAS_GENERIC_LAMBDA
+            [this](auto&& PH1) { msg_handler_has_page(PH1); });
+#else
+#if USE_BOOST_BIND_PLACEHOLDERS
+            boost::bind(&GalileoHasPageTestSink::msg_handler_has_page, this, boost::placeholders::_1));
+#else
+            boost::bind(&GalileoHasPageTestSink::msg_handler_has_page, this, _1));
+#endif
+#endif
+    }
+
+    std::vector<Galileo_HAS_page> pages() const
+    {
+        std::lock_guard<std::mutex> lock(d_mutex);
+        return d_pages;
+    }
+
+private:
+    void msg_handler_has_page(const pmt::pmt_t& msg)
+    {
+        const auto page = wht::any_cast<std::shared_ptr<Galileo_HAS_page>>(pmt::any_ref(msg));
+        std::lock_guard<std::mutex> lock(d_mutex);
+        d_pages.push_back(*page);
+    }
+
+    mutable std::mutex d_mutex;
+    std::vector<Galileo_HAS_page> d_pages;
 };
 
 
@@ -113,6 +176,23 @@ public:
                         d_first_symbol = in[i].Tracking_sample_counter / FNAV_TEST_SAMPLES_PER_SYMBOL;
                     }
             }
+        for (int i = 0; i < noutput_items; i++)
+            {
+                if (in[i].Flag_valid_word)
+                    {
+                        d_valid_words++;
+                        if (in[i].Flag_PLL_180_deg_phase_locked)
+                            {
+                                d_inverted_valid_words++;
+                                const uint64_t symbol = in[i].Tracking_sample_counter / FNAV_TEST_SAMPLES_PER_SYMBOL;
+                                if (d_first_inverted == 0)
+                                    {
+                                        d_first_inverted = symbol;
+                                    }
+                                d_last_inverted = symbol;
+                            }
+                    }
+            }
         return noutput_items;
     }
 
@@ -123,12 +203,38 @@ public:
         return d_first_symbol;
     }
 
+    // output symbols with a valid word, and those flagged with a 180 deg carrier phase
+    uint64_t valid_words() const
+    {
+        return d_valid_words;
+    }
+
+    uint64_t inverted_valid_words() const
+    {
+        return d_inverted_valid_words;
+    }
+
+    // 1-based indexes of the first and last flagged output symbols, 0 if none
+    uint64_t first_inverted() const
+    {
+        return d_first_inverted;
+    }
+
+    uint64_t last_inverted() const
+    {
+        return d_last_inverted;
+    }
+
 private:
     std::atomic<uint64_t> d_first_symbol{0};
+    std::atomic<uint64_t> d_valid_words{0};
+    std::atomic<uint64_t> d_inverted_valid_words{0};
+    std::atomic<uint64_t> d_first_inverted{0};
+    std::atomic<uint64_t> d_last_inverted{0};
 };
 
 
-using CRC_Galileo_INAV_test_type = boost::crc_optimal<24, 0x1864CFBU, 0x0, 0x0, false, false>;
+using CRC_Galileo_test_type = boost::crc_optimal<24, 0x1864CFBU, 0x0, 0x0, false, false>;
 
 
 std::string to_bit_string(uint32_t value, size_t width)
@@ -145,18 +251,49 @@ std::string to_bit_string(uint32_t value, size_t width)
 }
 
 
-uint32_t compute_galileo_inav_crc(const std::string& crc_data)
+// CRC-24Q of the first frame_bits bits of crc_data
+uint32_t compute_galileo_crc(const std::string& crc_data, size_t frame_bits)
 {
-    CRC_Galileo_INAV_test_type CRC_Galileo;
-    const std::bitset<GALILEO_DATA_FRAME_BITS> bits(crc_data);
-    boost::dynamic_bitset<unsigned char> frame_bits(bits.to_string());
+    CRC_Galileo_test_type CRC_Galileo;
+    const boost::dynamic_bitset<unsigned char> frame(crc_data.substr(0, frame_bits));
 
     std::vector<unsigned char> bytes;
-    boost::to_block_range(frame_bits, std::back_inserter(bytes));
+    boost::to_block_range(frame, std::back_inserter(bytes));
     std::reverse(bytes.begin(), bytes.end());
 
-    CRC_Galileo.process_bytes(bytes.data(), GALILEO_DATA_FRAME_BYTES);
+    CRC_Galileo.process_bytes(bytes.data(), bytes.size());
     return CRC_Galileo.checksum();
+}
+
+
+// Pseudo-random HAS message bits of a C/NAV page
+std::string cnav_has_message_bits(uint32_t page_id)
+{
+    std::string bits;
+    uint32_t state = page_id;
+    for (int32_t i = 0; i < GALILEO_CNAV_MESSAGE_BITS_PER_PAGE; i++)
+        {
+            state = state * 1664525U + 1013904223U;
+            bits.push_back((state >> 31U) != 0 ? '1' : '0');
+        }
+    return bits;
+}
+
+
+// Galileo E6-B C/NAV page carrying a HAS page, without its preamble
+std::string build_cnav_has_page(uint32_t message_id, uint32_t message_size, uint32_t page_id)
+{
+    std::string bits(GALILEO_CNAV_PAGE_RESERVED_BITS, '0');
+    bits += to_bit_string(1U, 2);  // HAS status: operational mode
+    bits += to_bit_string(0U, 2);  // reserved
+    bits += to_bit_string(1U, 2);  // message type: MT1
+    bits += to_bit_string(message_id, 5);
+    bits += to_bit_string(message_size - 1U, 5);
+    bits += to_bit_string(page_id, 8);
+    bits += cnav_has_message_bits(page_id);
+    bits += to_bit_string(compute_galileo_crc(bits, GALILEO_CNAV_BITS_FOR_CRC), GALILEO_CNAV_CRC_LENGTH);
+    bits.append(6, '0');
+    return bits;
 }
 
 
@@ -178,7 +315,7 @@ std::pair<std::string, std::string> build_inav_page_from_data(const std::string&
     odd_page_without_crc.append(2, '0');   // Spare
 
     const std::string crc_data = even_page + odd_page_without_crc;
-    const uint32_t crc = compute_galileo_inav_crc(crc_data);
+    const uint32_t crc = compute_galileo_crc(crc_data, GALILEO_DATA_FRAME_BITS);
 
     std::string odd_page = odd_page_without_crc + to_bit_string(crc, 24);
     odd_page.append(8, '0');  // Reserved 2
@@ -429,6 +566,126 @@ public:
         return run_fnav_decoder(symbols)->first_symbol();
     }
 
+    std::vector<float> inav_preamble() const
+    {
+        std::vector<float> preamble;
+        for (int i = 0; i < GALILEO_INAV_PREAMBLE_LENGTH_BITS; ++i)
+            {
+                preamble.push_back(GALILEO_INAV_PREAMBLE[i] == '1' ? 1.0F : -1.0F);
+            }
+        return preamble;
+    }
+
+    // FEC-encoded and interleaved symbols of an I/NAV page part (114 bits plus the tail)
+    std::vector<float> encode_inav_page_part(const std::string& page_part) const
+    {
+        return encode_page(page_part.substr(0, 114) + std::string(6, '0'), GALILEO_INAV_INTERLEAVER_ROWS, GALILEO_INAV_INTERLEAVER_COLS);
+    }
+
+    // FEC-encoded and interleaved symbols of a page, tail bits included
+    std::vector<float> encode_page(const std::string& bits, int32_t rows, int32_t cols) const
+    {
+        std::vector<int32_t> encoded;
+        uint32_t reg = 0;
+        for (const char bit : bits)
+            {
+                reg = ((reg >> 1U) | (bit == '1' ? 0x40U : 0U)) & 0x7FU;
+                encoded.push_back(static_cast<int32_t>(std::bitset<7>(reg & static_cast<uint32_t>(g_encoder[0])).count() % 2));
+                encoded.push_back(1 - static_cast<int32_t>(std::bitset<7>(reg & static_cast<uint32_t>(g_encoder[1])).count() % 2));
+            }
+        std::vector<float> symbols(encoded.size());
+        for (int32_t r = 0; r < rows; r++)
+            {
+                for (int32_t c = 0; c < cols; c++)
+                    {
+                        symbols[r * cols + c] = encoded[c * rows + r] == 1 ? 1.0F : -1.0F;
+                    }
+            }
+        return symbols;
+    }
+
+    // C/NAV pages of one HAS message, each with its preamble
+    std::vector<float> cnav_symbols(int pages) const
+    {
+        std::vector<float> symbols;
+        for (int page = 0; page < pages; ++page)
+            {
+                for (int i = 0; i < GALILEO_CNAV_PREAMBLE_LENGTH_BITS; ++i)
+                    {
+                        symbols.push_back(GALILEO_CNAV_PREAMBLE[i] == '1' ? 1.0F : -1.0F);
+                    }
+                const auto page_symbols = encode_page(build_cnav_has_page(5U, static_cast<uint32_t>(pages), static_cast<uint32_t>(page + 1)),
+                    GALILEO_CNAV_INTERLEAVER_ROWS, GALILEO_CNAV_INTERLEAVER_COLS);
+                symbols.insert(symbols.end(), page_symbols.begin(), page_symbols.end());
+            }
+        return symbols;
+    }
+
+    // HAS pages published by an E6 decoder, time-stamped with their input symbol index
+    std::vector<Galileo_HAS_page> run_cnav_decoder(const std::vector<float>& symbols) const
+    {
+        Tlm_Conf conf;
+        conf.there_are_e6_channels = true;
+        auto decoder = galileo_make_telemetry_decoder_gs(conf, 3);
+        decoder->set_satellite(Gnss_Satellite("Galileo", 1));
+        gnss_shared_ptr<GalileoFnavTestSource> source(new GalileoFnavTestSource(symbols, "E6", static_cast<int64_t>(FNAV_TEST_SAMPLES_PER_SYMBOL)));
+        gnss_shared_ptr<GalileoFnavTestSink> sink(new GalileoFnavTestSink());
+        gnss_shared_ptr<GalileoHasPageTestSink> has_sink(new GalileoHasPageTestSink());
+        auto flowgraph = gr::make_top_block("galileo_cnav_sync_test");
+        flowgraph->connect(source, 0, decoder, 0);
+        flowgraph->connect(decoder, 0, sink, 0);
+        flowgraph->msg_connect(decoder, pmt::mp("E6_HAS_from_TLM"), has_sink, pmt::mp("E6_HAS_from_TLM"));
+        flowgraph->run();
+        return has_sink->pages();
+    }
+
+    // Both parts of a nominal I/NAV page carrying word type 0 with a valid GST (Time = 2)
+    std::pair<std::vector<float>, std::vector<float>> inav_tow_page_symbols(uint32_t tow) const
+    {
+        std::string data_jk = to_bit_string(0U, 6);
+        data_jk.append(122, '0');
+        set_inav_field(data_jk, TIME_0_BIT, 2U);
+        set_inav_field(data_jk, WN_0_BIT, 1300U);
+        set_inav_field(data_jk, TOW_0_BIT, tow);
+        const auto page = build_inav_page_from_data(data_jk, '0', std::string(40, '0'));
+        return std::make_pair(encode_inav_page_part(page.first), encode_inav_page_part(page.second));
+    }
+
+    std::vector<float> inav_symbols(int pages) const
+    {
+        const auto preamble = inav_preamble();
+        std::vector<float> symbols;
+        for (int page = 0; page < pages; ++page)
+            {
+                const auto parts = inav_tow_page_symbols(static_cast<uint32_t>(100000 + 2 * page));
+                for (const auto* part : {&parts.first, &parts.second})
+                    {
+                        symbols.insert(symbols.end(), preamble.begin(), preamble.end());
+                        symbols.insert(symbols.end(), part->begin(), part->end());
+                    }
+            }
+        return symbols;
+    }
+
+    gnss_shared_ptr<GalileoFnavTestSink> run_inav_decoder(const std::vector<float>& symbols) const
+    {
+        Tlm_Conf conf;
+        auto decoder = galileo_make_telemetry_decoder_gs(conf, 1);
+        decoder->set_satellite(Gnss_Satellite("Galileo", 1));
+        gnss_shared_ptr<GalileoFnavTestSource> source(new GalileoFnavTestSource(symbols, "1B"));
+        gnss_shared_ptr<GalileoFnavTestSink> sink(new GalileoFnavTestSink());
+        auto flowgraph = gr::make_top_block("galileo_inav_sync_test");
+        flowgraph->connect(source, 0, decoder, 0);
+        flowgraph->connect(decoder, 0, sink, 0);
+        flowgraph->run();
+        return sink;
+    }
+
+    uint64_t first_valid_inav_symbol(const std::vector<float>& symbols) const
+    {
+        return run_inav_decoder(symbols)->first_symbol();
+    }
+
     std::vector<float> fnav_preamble() const
     {
         std::vector<float> preamble;
@@ -631,14 +888,7 @@ TEST_F(Galileo_FNAV_INAV_test, FrameSyncRecoversFromFalseInitialPreamble)
 
 TEST_F(Galileo_FNAV_INAV_test, FrameSyncBeatsTelemetryWatchdogAfterFalseCandidate)
 {
-    // Reception starts mid-page, and a payload pattern matching the preamble
-    // arrives before the first genuine preamble. The decoder must still deliver
-    // a valid word before its telemetry watchdog (d_max_symbols_without_valid_frame,
-    // five F/NAV pages) asks tracking to restart the channel. Keeping the first
-    // hit after the false candidate's missed confirmation point as the new
-    // candidate costs one extra page; discarding it costs two and trips the
-    // watchdog.
-    const auto watchdog_symbols = static_cast<uint64_t>(5 * GALILEO_FNAV_SYMBOLS_PER_PAGE);
+    // A payload match before the first genuine preamble must not delay the synchronization
     const int32_t lead_in_symbols = 250;
     const auto preamble = fnav_preamble();
     const auto payload = fnav_frame();
@@ -657,9 +907,375 @@ TEST_F(Galileo_FNAV_INAV_test, FrameSyncBeatsTelemetryWatchdogAfterFalseCandidat
                 {
                     symbol *= polarity;
                 }
-            const uint64_t first_valid_symbol = first_valid_fnav_symbol(symbols);
-            EXPECT_GT(first_valid_symbol, 0U);
-            EXPECT_LE(first_valid_symbol, watchdog_symbols);
+            EXPECT_EQ(first_valid_fnav_symbol(symbols), static_cast<uint64_t>(lead_in_symbols + GALILEO_FNAV_SYMBOLS_PER_PAGE + GALILEO_FNAV_PREAMBLE_LENGTH_BITS + 1));
+        }
+}
+
+
+TEST_F(Galileo_FNAV_INAV_test, InavEncoderProducesValidPages)
+{
+    const auto parts = inav_tow_page_symbols(100000U);
+    auto even = parts.first;
+    auto odd = parts.second;
+    decode_INAV_word(even.data(), GALILEO_INAV_PAGE_PART_SYMBOLS - GALILEO_INAV_PREAMBLE_LENGTH_BITS);
+    EXPECT_TRUE(decode_INAV_word(odd.data(), GALILEO_INAV_PAGE_PART_SYMBOLS - GALILEO_INAV_PREAMBLE_LENGTH_BITS));
+}
+
+
+TEST_F(Galileo_FNAV_INAV_test, InavFrameSyncDecodesFirstPage)
+{
+    // The first page is decoded as soon as the next preamble confirms it
+    for (const float polarity : {1.0F, -1.0F})
+        {
+            SCOPED_TRACE(polarity);
+            auto symbols = inav_symbols(4);
+            for (auto& symbol : symbols)
+                {
+                    symbol *= polarity;
+                }
+            EXPECT_EQ(first_valid_inav_symbol(symbols), static_cast<uint64_t>(GALILEO_INAV_PREAMBLE_PERIOD_SYMBOLS + GALILEO_INAV_PAGE_SYMBOLS + GALILEO_INAV_PREAMBLE_LENGTH_BITS + 1));
+        }
+}
+
+
+TEST_F(Galileo_FNAV_INAV_test, CnavFrameSyncEmitsFirstHasPage)
+{
+    // The HAS page of the first E6 page is published first, and one more every page period
+    const int pages = 4;
+    for (const float polarity : {1.0F, -1.0F})
+        {
+            SCOPED_TRACE(polarity);
+            auto symbols = cnav_symbols(pages);
+            for (auto& symbol : symbols)
+                {
+                    symbol *= polarity;
+                }
+            const auto has_pages = run_cnav_decoder(symbols);
+            if (has_pages.empty())
+                {
+                    ADD_FAILURE() << "no HAS page published";
+                    continue;
+                }
+            EXPECT_EQ(has_pages.front().message_page_id, 1U);
+            EXPECT_EQ(has_pages.front().time_stamp, static_cast<uint64_t>(GALILEO_CNAV_SYMBOLS_PER_PAGE + GALILEO_CNAV_PREAMBLE_LENGTH_BITS + 1));
+            // the last page has no preamble after it, so it is not decoded
+            EXPECT_EQ(has_pages.size(), static_cast<size_t>(pages - 1));
+            for (size_t k = 0; k < has_pages.size(); k++)
+                {
+                    SCOPED_TRACE(k);
+                    EXPECT_EQ(has_pages[k].has_status, 1U);
+                    EXPECT_EQ(has_pages[k].message_id, 5U);
+                    EXPECT_EQ(has_pages[k].message_size, static_cast<uint32_t>(pages));
+                    EXPECT_EQ(has_pages[k].message_page_id, k + 1);
+                    EXPECT_EQ(has_pages[k].has_message_string, cnav_has_message_bits(static_cast<uint32_t>(k + 1)));
+                    EXPECT_EQ(has_pages[k].time_stamp, has_pages.front().time_stamp + k * GALILEO_CNAV_SYMBOLS_PER_PAGE);
+                }
+        }
+}
+
+
+TEST_F(Galileo_FNAV_INAV_test, InavFrameSyncKeepsGenuinePreambleAfterPayloadMatch)
+{
+    // A payload match shortly before the first genuine preamble must not hide it
+    const int32_t lead_in_symbols = 100;
+    const auto preamble = inav_preamble();
+    std::vector<float> lead_in(lead_in_symbols, -1.0F);
+    std::copy(preamble.begin(), preamble.end(), lead_in.begin());
+    for (const float polarity : {1.0F, -1.0F})
+        {
+            SCOPED_TRACE(polarity);
+            std::vector<float> symbols(lead_in);
+            const auto pages = inav_symbols(4);
+            symbols.insert(symbols.end(), pages.begin(), pages.end());
+            for (auto& symbol : symbols)
+                {
+                    symbol *= polarity;
+                }
+            EXPECT_EQ(first_valid_inav_symbol(symbols), static_cast<uint64_t>(lead_in_symbols + GALILEO_INAV_PREAMBLE_PERIOD_SYMBOLS + GALILEO_INAV_PAGE_SYMBOLS + GALILEO_INAV_PREAMBLE_LENGTH_BITS + 1));
+        }
+}
+
+
+TEST_F(Galileo_FNAV_INAV_test, FrameSyncDecodesAroundInvertedSecondPage)
+{
+    // The first page is decoded although the carrier phase reverses for the second one
+    for (const float polarity : {1.0F, -1.0F})
+        {
+            SCOPED_TRACE(polarity);
+            auto symbols = fnav_symbols(6);
+            for (size_t i = 0; i < symbols.size(); ++i)
+                {
+                    const bool second_page = (i >= static_cast<size_t>(GALILEO_FNAV_SYMBOLS_PER_PAGE)) && (i < static_cast<size_t>(2 * GALILEO_FNAV_SYMBOLS_PER_PAGE));
+                    symbols[i] *= second_page ? -polarity : polarity;
+                }
+            EXPECT_EQ(first_valid_fnav_symbol(symbols), static_cast<uint64_t>(GALILEO_FNAV_SYMBOLS_PER_PAGE + GALILEO_FNAV_PREAMBLE_LENGTH_BITS + 1));
+        }
+}
+
+
+TEST_F(Galileo_FNAV_INAV_test, FrameSyncKeepsOutputPhaseFlagAcrossInvertedPage)
+{
+    // Only the second page is inverted: the flag is set for the output symbols 513-1012
+    for (const float polarity : {1.0F, -1.0F})
+        {
+            SCOPED_TRACE(polarity);
+            auto symbols = fnav_symbols(6);
+            for (size_t i = 0; i < symbols.size(); ++i)
+                {
+                    const bool second_page = (i >= static_cast<size_t>(GALILEO_FNAV_SYMBOLS_PER_PAGE)) && (i < static_cast<size_t>(2 * GALILEO_FNAV_SYMBOLS_PER_PAGE));
+                    symbols[i] *= second_page ? -polarity : polarity;
+                }
+            const auto sink = run_fnav_decoder(symbols);
+            const auto first_valid = static_cast<uint64_t>(GALILEO_FNAV_SYMBOLS_PER_PAGE + GALILEO_FNAV_PREAMBLE_LENGTH_BITS + 1);
+            const auto first_normal = static_cast<uint64_t>(2 * GALILEO_FNAV_SYMBOLS_PER_PAGE + GALILEO_FNAV_PREAMBLE_LENGTH_BITS + 1);
+            ASSERT_EQ(sink->first_symbol(), first_valid);
+            ASSERT_EQ(sink->valid_words(), symbols.size() - first_valid + 1);
+            if (polarity > 0.0F)
+                {
+                    EXPECT_EQ(sink->first_inverted(), first_valid);
+                    EXPECT_EQ(sink->last_inverted(), first_normal - 1);
+                    EXPECT_EQ(sink->inverted_valid_words(), first_normal - first_valid);
+                }
+            else
+                {
+                    EXPECT_EQ(sink->first_inverted(), first_normal);
+                    EXPECT_EQ(sink->last_inverted(), static_cast<uint64_t>(symbols.size()));
+                    EXPECT_EQ(sink->inverted_valid_words(), symbols.size() - first_normal + 1);
+                }
+        }
+}
+
+
+TEST_F(Galileo_FNAV_INAV_test, FrameSyncFlagsOutputPhaseFromConfirmingPreamble)
+{
+    // Inverted from the second page on: every valid output symbol is flagged
+    for (const float polarity : {1.0F, -1.0F})
+        {
+            SCOPED_TRACE(polarity);
+            auto symbols = fnav_symbols(6);
+            for (size_t i = 0; i < symbols.size(); ++i)
+                {
+                    symbols[i] *= (i >= static_cast<size_t>(GALILEO_FNAV_SYMBOLS_PER_PAGE)) ? -polarity : polarity;
+                }
+            const auto sink = run_fnav_decoder(symbols);
+            const auto first_valid = static_cast<uint64_t>(GALILEO_FNAV_SYMBOLS_PER_PAGE + GALILEO_FNAV_PREAMBLE_LENGTH_BITS + 1);
+            ASSERT_EQ(sink->first_symbol(), first_valid);
+            ASSERT_EQ(sink->valid_words(), symbols.size() - first_valid + 1);
+            EXPECT_EQ(sink->inverted_valid_words(), polarity > 0.0F ? sink->valid_words() : 0U);
+            EXPECT_EQ(sink->first_inverted(), polarity > 0.0F ? first_valid : 0U);
+        }
+}
+
+
+TEST_F(Galileo_FNAV_INAV_test, InavFrameSyncFlagsOutputPhaseFromConfirmingPreamble)
+{
+    // With the next preambles damaged, the flag comes from the confirming preamble
+    const auto part = static_cast<size_t>(GALILEO_INAV_PAGE_PART_SYMBOLS);
+    for (const float polarity : {1.0F, -1.0F})
+        {
+            SCOPED_TRACE(polarity);
+            auto symbols = inav_symbols(4);
+            for (size_t k = 0; k < 3; ++k)
+                {
+                    symbols[2 * part + k] = -symbols[2 * part + k];
+                    symbols[3 * part + k] = -symbols[3 * part + k];
+                }
+            for (size_t i = 0; i < symbols.size(); ++i)
+                {
+                    symbols[i] *= (i >= part) ? -polarity : polarity;
+                }
+            const auto sink = run_inav_decoder(symbols);
+            const auto first_valid = static_cast<uint64_t>(GALILEO_INAV_PREAMBLE_PERIOD_SYMBOLS + GALILEO_INAV_PAGE_SYMBOLS + GALILEO_INAV_PREAMBLE_LENGTH_BITS + 1);
+            ASSERT_EQ(sink->first_symbol(), first_valid);
+            ASSERT_EQ(sink->valid_words(), symbols.size() - first_valid + 1);
+            EXPECT_EQ(sink->inverted_valid_words(), polarity > 0.0F ? sink->valid_words() : 0U);
+            EXPECT_EQ(sink->first_inverted(), polarity > 0.0F ? first_valid : 0U);
+        }
+}
+
+
+TEST_F(Galileo_FNAV_INAV_test, FrameSyncFollowsDamagedButClearPreamblePolarity)
+{
+    // A preamble with one wrong symbol still clears the flag after an inverted page
+    const auto page = static_cast<size_t>(GALILEO_FNAV_SYMBOLS_PER_PAGE);
+    for (const float polarity : {1.0F, -1.0F})
+        {
+            SCOPED_TRACE(polarity);
+            auto symbols = fnav_symbols(6);
+            symbols[3 * page] = -symbols[3 * page];
+            for (size_t i = 0; i < symbols.size(); ++i)
+                {
+                    const bool inverted = (i >= 2 * page) && (i < 3 * page);
+                    symbols[i] *= inverted ? -polarity : polarity;
+                }
+            const auto sink = run_fnav_decoder(symbols);
+            const auto first_valid = static_cast<uint64_t>(GALILEO_FNAV_SYMBOLS_PER_PAGE + GALILEO_FNAV_PREAMBLE_LENGTH_BITS + 1);
+            const auto first_inverted = static_cast<uint64_t>(2 * GALILEO_FNAV_SYMBOLS_PER_PAGE + GALILEO_FNAV_PREAMBLE_LENGTH_BITS + 1);
+            const auto first_normal = static_cast<uint64_t>(3 * GALILEO_FNAV_SYMBOLS_PER_PAGE + GALILEO_FNAV_PREAMBLE_LENGTH_BITS + 1);
+            ASSERT_EQ(sink->first_symbol(), first_valid);
+            ASSERT_EQ(sink->valid_words(), symbols.size() - first_valid + 1);
+            if (polarity > 0.0F)
+                {
+                    EXPECT_EQ(sink->first_inverted(), first_inverted);
+                    EXPECT_EQ(sink->last_inverted(), first_normal - 1);
+                    EXPECT_EQ(sink->inverted_valid_words(), first_normal - first_inverted);
+                }
+            else
+                {
+                    EXPECT_EQ(sink->first_inverted(), first_valid);
+                    EXPECT_EQ(sink->last_inverted(), static_cast<uint64_t>(symbols.size()));
+                    EXPECT_EQ(sink->inverted_valid_words(), sink->valid_words() - (first_normal - first_inverted));
+                }
+        }
+}
+
+
+TEST_F(Galileo_FNAV_INAV_test, FrameSyncDecodesPageWithDamagedButClearPreamble)
+{
+    // An inverted page with one wrong preamble symbol is decoded with its own polarity
+    const auto page = static_cast<size_t>(GALILEO_FNAV_SYMBOLS_PER_PAGE);
+    for (const float polarity : {1.0F, -1.0F})
+        {
+            SCOPED_TRACE(polarity);
+            auto symbols = fnav_symbols(6);
+            std::fill(symbols.begin() + GALILEO_FNAV_PREAMBLE_LENGTH_BITS, symbols.begin() + page, -1.0F);
+            std::fill(symbols.begin() + page + GALILEO_FNAV_PREAMBLE_LENGTH_BITS, symbols.begin() + 2 * page, -1.0F);
+            symbols[2 * page] = -symbols[2 * page];
+            for (size_t i = 0; i < symbols.size(); ++i)
+                {
+                    const bool inverted = (i >= 2 * page) && (i < 3 * page);
+                    symbols[i] *= inverted ? -polarity : polarity;
+                }
+            EXPECT_EQ(first_valid_fnav_symbol(symbols), static_cast<uint64_t>(3 * GALILEO_FNAV_SYMBOLS_PER_PAGE + GALILEO_FNAV_PREAMBLE_LENGTH_BITS + 1));
+        }
+}
+
+
+TEST_F(Galileo_FNAV_INAV_test, FrameSyncIgnoresWeakOpposingPreambleSymbols)
+{
+    // Weak opposing symbols in a preamble do not change the polarity
+    const auto page = static_cast<size_t>(GALILEO_FNAV_SYMBOLS_PER_PAGE);
+    for (const float polarity : {1.0F, -1.0F})
+        {
+            SCOPED_TRACE(polarity);
+            auto symbols = fnav_symbols(6);
+            for (size_t k = 3; k < static_cast<size_t>(GALILEO_FNAV_PREAMBLE_LENGTH_BITS); ++k)
+                {
+                    symbols[3 * page + k] *= -0.01F;
+                }
+            for (auto& symbol : symbols)
+                {
+                    symbol *= polarity;
+                }
+            const auto sink = run_fnav_decoder(symbols);
+            const auto first_valid = static_cast<uint64_t>(GALILEO_FNAV_SYMBOLS_PER_PAGE + GALILEO_FNAV_PREAMBLE_LENGTH_BITS + 1);
+            ASSERT_EQ(sink->first_symbol(), first_valid);
+            ASSERT_EQ(sink->valid_words(), symbols.size() - first_valid + 1);
+            EXPECT_EQ(sink->inverted_valid_words(), polarity > 0.0F ? 0U : sink->valid_words());
+        }
+}
+
+
+TEST_F(Galileo_FNAV_INAV_test, UnknownFrameTypeNeverSynchronizes)
+{
+    // An unknown frame type has no preamble: symbols pass through without synchronizing
+    Tlm_Conf conf;
+    auto decoder = galileo_make_telemetry_decoder_gs(conf, 4);
+    decoder->set_satellite(Gnss_Satellite("Galileo", 1));
+    const auto sink = run_fnav_decoder(fnav_symbols(3), decoder);
+    EXPECT_EQ(sink->first_symbol(), 0U);
+    EXPECT_EQ(sink->nitems_read(0), static_cast<uint64_t>(3 * GALILEO_FNAV_SYMBOLS_PER_PAGE));
+}
+
+
+TEST_F(Galileo_FNAV_INAV_test, FrameSyncKeepsPagePolarityAcrossDamagedPreamble)
+{
+    // A page with an unreadable preamble is decoded with the last polarity that could be read
+    const auto page = static_cast<size_t>(GALILEO_FNAV_SYMBOLS_PER_PAGE);
+    for (const float polarity : {1.0F, -1.0F})
+        {
+            SCOPED_TRACE(polarity);
+            auto symbols = fnav_symbols(6);
+            std::fill(symbols.begin() + GALILEO_FNAV_PREAMBLE_LENGTH_BITS, symbols.begin() + page, -1.0F);
+            std::fill(symbols.begin() + page + GALILEO_FNAV_PREAMBLE_LENGTH_BITS, symbols.begin() + 2 * page, -1.0F);
+            for (size_t k = 0; k < 7; ++k)
+                {
+                    symbols[2 * page + k] = -symbols[2 * page + k];
+                }
+            for (size_t i = 0; i < symbols.size(); ++i)
+                {
+                    const bool inverted = (i >= page) && (i < 3 * page);
+                    symbols[i] *= inverted ? -polarity : polarity;
+                }
+            EXPECT_EQ(first_valid_fnav_symbol(symbols), static_cast<uint64_t>(3 * GALILEO_FNAV_SYMBOLS_PER_PAGE + GALILEO_FNAV_PREAMBLE_LENGTH_BITS + 1));
+        }
+}
+
+
+TEST_F(Galileo_FNAV_INAV_test, FrameSyncDecodesInvertedPageWithItsOwnPolarity)
+{
+    // An inverted second page is decoded with the polarity of its own preamble
+    for (const float polarity : {1.0F, -1.0F})
+        {
+            SCOPED_TRACE(polarity);
+            auto symbols = fnav_symbols(6);
+            std::fill(symbols.begin() + GALILEO_FNAV_PREAMBLE_LENGTH_BITS, symbols.begin() + GALILEO_FNAV_SYMBOLS_PER_PAGE, -1.0F);
+            for (size_t i = 0; i < symbols.size(); ++i)
+                {
+                    const bool second_page = (i >= static_cast<size_t>(GALILEO_FNAV_SYMBOLS_PER_PAGE)) && (i < static_cast<size_t>(2 * GALILEO_FNAV_SYMBOLS_PER_PAGE));
+                    symbols[i] *= second_page ? -polarity : polarity;
+                }
+            EXPECT_EQ(first_valid_fnav_symbol(symbols), static_cast<uint64_t>(2 * GALILEO_FNAV_SYMBOLS_PER_PAGE + GALILEO_FNAV_PREAMBLE_LENGTH_BITS + 1));
+        }
+}
+
+
+TEST_F(Galileo_FNAV_INAV_test, InavFrameSyncDecodesInvertedPageWithItsOwnPolarity)
+{
+    // Both parts of an inverted page are decoded with the polarity of their own preambles
+    for (const float polarity : {1.0F, -1.0F})
+        {
+            SCOPED_TRACE(polarity);
+            auto symbols = inav_symbols(4);
+            const auto part = static_cast<size_t>(GALILEO_INAV_PAGE_PART_SYMBOLS);
+            std::fill(symbols.begin() + part + GALILEO_INAV_PREAMBLE_LENGTH_BITS, symbols.begin() + 2 * part, -1.0F);
+            for (size_t i = 0; i < symbols.size(); ++i)
+                {
+                    const bool second_page = (i >= 2 * part) && (i < 4 * part);
+                    symbols[i] *= second_page ? -polarity : polarity;
+                }
+            EXPECT_EQ(first_valid_inav_symbol(symbols), static_cast<uint64_t>(3 * GALILEO_INAV_PREAMBLE_PERIOD_SYMBOLS + GALILEO_INAV_PAGE_SYMBOLS + GALILEO_INAV_PREAMBLE_LENGTH_BITS + 1));
+        }
+}
+
+
+TEST_F(Galileo_FNAV_INAV_test, FrameSyncAfterResetIgnoresStaleHistory)
+{
+    // Symbols left in the history must not pair with a preamble-like pattern received after a reset
+    const auto old_symbols = fnav_symbols(6);
+    const int32_t lead_in_symbols = 250;
+    const int32_t stop_symbol = 300;
+    const auto preamble = fnav_preamble();
+    std::vector<float> symbols(lead_in_symbols, -1.0F);
+    std::copy(preamble.begin(), preamble.end(), symbols.begin() + (GALILEO_FNAV_SYMBOLS_PER_PAGE - stop_symbol));
+    const auto pages = fnav_symbols(6);
+    symbols.insert(symbols.end(), pages.begin(), pages.end());
+    for (const bool change_satellite : {false, true})
+        {
+            SCOPED_TRACE(change_satellite);
+            Tlm_Conf conf;
+            auto decoder = galileo_make_telemetry_decoder_gs(conf, 2);
+            decoder->set_satellite(Gnss_Satellite("Galileo", 1));
+            run_fnav_decoder(std::vector<float>(old_symbols.begin(), old_symbols.begin() + stop_symbol), decoder);
+            if (change_satellite)
+                {
+                    decoder->set_satellite(Gnss_Satellite("Galileo", 2));
+                }
+            else
+                {
+                    decoder->reset();
+                }
+            EXPECT_EQ(run_fnav_decoder(symbols, decoder)->first_symbol(), static_cast<uint64_t>(lead_in_symbols + GALILEO_FNAV_SYMBOLS_PER_PAGE + GALILEO_FNAV_PREAMBLE_LENGTH_BITS + 1));
         }
 }
 
@@ -667,9 +1283,8 @@ TEST_F(Galileo_FNAV_INAV_test, FrameSyncBeatsTelemetryWatchdogAfterFalseCandidat
 TEST_F(Galileo_FNAV_INAV_test, ResetAndSatelliteChangeRestartFrameSearch)
 {
     const auto symbols = fnav_symbols(6);
-    // Stop with a candidate, a confirmed preamble, or a decoded page. Both
-    // entry points must discard the old history and time before resuming.
-    for (const size_t stop_symbol : {600U, 1100U, 1700U})
+    // Stop while searching, after the first decoded page, and after several pages
+    for (const size_t stop_symbol : {300U, 600U, 1700U})
         {
             for (const bool change_satellite : {false, true})
                 {
@@ -688,9 +1303,8 @@ TEST_F(Galileo_FNAV_INAV_test, ResetAndSatelliteChangeRestartFrameSearch)
                             decoder->reset();
                         }
                     const auto sink = run_fnav_decoder(symbols, decoder);
-                    // Buffer one page, confirm at the second preamble, and
-                    // decode at the third, with the preamble lookahead delay.
-                    EXPECT_EQ(sink->first_symbol(), static_cast<uint64_t>(3 * GALILEO_FNAV_SYMBOLS_PER_PAGE + GALILEO_FNAV_PREAMBLE_LENGTH_BITS + 1));
+                    // The first page is decoded when the second preamble confirms it
+                    EXPECT_EQ(sink->first_symbol(), static_cast<uint64_t>(GALILEO_FNAV_SYMBOLS_PER_PAGE + GALILEO_FNAV_PREAMBLE_LENGTH_BITS + 1));
                 }
         }
 }

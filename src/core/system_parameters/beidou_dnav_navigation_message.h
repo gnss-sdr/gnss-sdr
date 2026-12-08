@@ -293,6 +293,7 @@ private:
     double d_beta3{};   // Coefficient 3 of a cubic equation representing the period of the model [s(semi-circle)^3]
     std::map<int, Beidou_Dnav_Iono_Grid_Point> d_iono_grid;
     bool flag_iono_grid_valid{};
+    bool flag_klobuchar_received{};  // Klobuchar coefficients decoded from the current satellite
 
     // UTC parameters
     double d_A1UTC{};       // 1st order term of a model that relates GPS and UTC time [s/s]

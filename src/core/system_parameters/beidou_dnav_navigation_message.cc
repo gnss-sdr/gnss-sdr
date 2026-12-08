@@ -106,6 +106,7 @@ void Beidou_Dnav_Navigation_Message::set_satellite_PRN(uint32_t prn)
     flag_d1_sf3 = false;
     clear_d2_ephemeris_page_flags();
     d_ephemeris_delivered = false;
+    flag_klobuchar_received = false;
 }
 
 
@@ -402,7 +403,11 @@ void Beidou_Dnav_Navigation_Message::decode_d2_iono_grid(
         }
 
     flag_iono_grid_valid = true;
-    flag_iono_valid = true;
+    // The grid is delivered with the Klobuchar coefficients of this satellite
+    if (flag_klobuchar_received)
+        {
+            flag_iono_valid = true;
+        }
 }
 
 
@@ -494,6 +499,7 @@ int32_t Beidou_Dnav_Navigation_Message::d1_subframe_decoder(std::string const& s
             // Set system flags for message reception
             flag_d1_sf1 = true;
             flag_iono_valid = true;
+            flag_klobuchar_received = true;
             flag_new_SOW_available = true;
 
             break;
@@ -739,6 +745,7 @@ int32_t Beidou_Dnav_Navigation_Message::d2_subframe_decoder(std::string const& s
                     // Set system flags for message reception
                     flag_sf1_p2 = true;
                     flag_iono_valid = true;
+                    flag_klobuchar_received = true;
                     flag_new_SOW_available = true;
 
                     break;

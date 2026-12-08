@@ -568,8 +568,17 @@ TEST(BeidouDnavNavigationMessageTest, DecodesD2IonosphericGridPages)
     set_navigation_data_field(page1, D2_ION_LOGICAL_FIRST_BIT, 13, 13, (510U << 4U) | 14U);
     EXPECT_EQ(5, dnav_msg.d2_subframe_decoder(page1));
 
+    // The grid waits for the Klobuchar coefficients of the satellite
+    EXPECT_FALSE(dnav_msg.have_new_iono());
+    EXPECT_EQ(1, dnav_msg.d2_subframe_decoder(make_d2_subframe1_page(1, 303)));
+    auto page2 = make_d2_subframe1_page(2, 306);
+    set_signed_field(page2, D2_ALPHA0, 3);
+    EXPECT_EQ(1, dnav_msg.d2_subframe_decoder(page2));
+
     ASSERT_TRUE(dnav_msg.have_new_iono());
     auto iono = dnav_msg.get_iono();
+    EXPECT_TRUE(iono.valid);
+    EXPECT_DOUBLE_EQ(3.0 * D1_ALPHA0_LSB, iono.alpha0);
     ASSERT_TRUE(iono.grid_valid);
     ASSERT_NE(iono.grid_points.cend(), iono.grid_points.find(1));
     EXPECT_DOUBLE_EQ(2.0, iono.grid_points.at(1).vertical_delay);

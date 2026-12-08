@@ -81,7 +81,7 @@ void pcps_acquisition_fpga::set_local_code()
     d_acquisition_fpga->set_local_code(d_gnss_synchro->PRN);
 }
 
-void pcps_acquisition_fpga::init(const uint32_t num_prns, const volk_gnsssdr::vector<std::complex<float>> *prn_codes)
+void pcps_acquisition_fpga::init(const volk_gnsssdr::vector<std::complex<float>> &prn_codes, const uint32_t num_prns)
 {
     d_acquisition_fpga->init(d_acq_parameters->code_length, d_acq_parameters->fft_size,
         d_acq_parameters->resampled_fs, d_acq_parameters->downsampling_filter_num, d_acq_parameters->excludelimit, prn_codes, num_prns, d_acq_parameters->enable_zero_padding);

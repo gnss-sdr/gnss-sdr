@@ -76,6 +76,7 @@ if(ENABLE_FPGA)
             Volkgnsssdr::volkgnsssdr
         PRIVATE
             core_libs
+            Volk::volk
     )
 endif()
 

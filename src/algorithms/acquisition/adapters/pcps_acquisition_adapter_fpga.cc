@@ -26,16 +26,12 @@
 #include "galileo_e1_signal_replica.h"
 #include "galileo_e5_signal_replica.h"
 #include "galileo_e6_signal_replica.h"
-#include "gnss_sdr_fft.h"
 #include "gnss_sdr_flags.h"
 #include "gps_l2c_signal_replica.h"
 #include "gps_l5_signal_replica.h"
 #include "gps_sdr_signal_replica.h"
-#include <volk/volk.h>
 #include <algorithm>
 #include <array>
-#include <cmath>
-#include <complex>
 #include <cstdlib>
 #include <iostream>
 #include <utility>
@@ -333,7 +329,7 @@ void PcpsAcquisitionAdapterFpga::init(const volk_gnsssdr::vector<std::complex<fl
 {
     if (acquisition_fpga_)
         {
-            acquisition_fpga_->init(num_prns, &prn_codes);
+            acquisition_fpga_->init(prn_codes, num_prns);
         }
 }
 

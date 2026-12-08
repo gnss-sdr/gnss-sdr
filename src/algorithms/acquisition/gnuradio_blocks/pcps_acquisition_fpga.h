@@ -30,6 +30,7 @@
 #include "channel_fsm.h"
 #include "fpga_acquisition.h"
 #include <volk_gnsssdr/volk_gnsssdr_alloc.h>  // for volk_gnsssdr::vector
+#include <complex>                            // for std::complex
 #include <cstdint>                            // for uint32_t
 #include <memory>                             // for shared_ptr
 #include <string>                             // for string
@@ -85,7 +86,7 @@ public:
     /*!
      * \brief Initializes acquisition algorithm.
      */
-    void init(uint32_t num_prns, const volk_gnsssdr::vector<std::complex<float>>* prn_codes);
+    void init(const volk_gnsssdr::vector<std::complex<float>>& prn_codes, uint32_t num_prns);
 
     /*!
      * \brief Sets local code for PCPS acquisition algorithm.

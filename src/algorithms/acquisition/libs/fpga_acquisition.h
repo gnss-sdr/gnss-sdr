@@ -13,7 +13,7 @@
  * GNSS-SDR is a Global Navigation Satellite System software-defined receiver.
  * This file is part of GNSS-SDR.
  *
- * Copyright (C) 2010-2060  (see AUTHORS file for a list of contributors)
+ * Copyright (C) 2010-2026  (see AUTHORS file for a list of contributors)
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * -----------------------------------------------------------------------------
@@ -59,7 +59,7 @@ public:
      * \brief Initialize acquisition parameters
      */
     void init(uint32_t nsamples, uint32_t d_fft_size,
-        int64_t resampled_fs, uint32_t downsampling_filter_num, uint32_t excludelimit, const volk_gnsssdr::vector<std::complex<float>> *prn_codes, uint32_t num_prns, bool enable_zero_padding);
+        int64_t resampled_fs, uint32_t downsampling_filter_num, uint32_t excludelimit, const volk_gnsssdr::vector<std::complex<float>> &prn_codes, uint32_t num_prns, bool enable_zero_padding);
 
     /*!
      * \brief Select the code with the chosen PRN
@@ -188,10 +188,9 @@ private:
     const uint32_t DEFAULT_DOWNSAMPLING_FACTOR = 4;         // default downsampling factor (for FPGA Acquisition IP core versions earlier than v1.1)
 
     // private methods
-    void pack_fft_codes(uint32_t nsamples, uint32_t nsamples_total, uint32_t num_prns, std::vector<uint32_t> &all_fft_codes_packed, const volk_gnsssdr::vector<std::complex<float>> &prn_codes, bool enable_zero_padding, uint32_t IP_core_version);
+    void pack_fft_codes(const volk_gnsssdr::vector<std::complex<float>> &prn_codes, uint32_t num_prns, bool enable_zero_padding);
     void fpga_acquisition_test_register(void);
-    uint32_t read_ipcore_version() const;
-    void set_downsampling_factor(std::vector<std::pair<uint32_t, uint32_t>> &downsampling_filter_specs, uint32_t &max_FFT_size, uint32_t IP_core_version);
+    void read_ipcore_info(std::vector<std::pair<uint32_t, uint32_t>> &downsampling_filter_specs, uint32_t &max_FFT_size);
 
     std::vector<std::pair<uint32_t, uint32_t>> d_downsampling_filter_specs;
     std::vector<uint32_t> d_all_fft_codes_packed;

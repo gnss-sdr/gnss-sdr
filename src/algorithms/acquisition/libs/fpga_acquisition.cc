@@ -72,15 +72,14 @@ Fpga_Acquisition::Fpga_Acquisition(std::string device_name,
     Fpga_Acquisition::open_device();
     Fpga_Acquisition::reset_acquisition();
     Fpga_Acquisition::fpga_acquisition_test_register();
-    d_IP_core_version = Fpga_Acquisition::read_ipcore_version();
-    Fpga_Acquisition::set_downsampling_factor(downsampling_filter_specs, max_FFT_size, d_IP_core_version);
+    Fpga_Acquisition::read_ipcore_info(downsampling_filter_specs, max_FFT_size);
     Fpga_Acquisition::close_device();
     DLOG(INFO) << "Acquisition FPGA class created";
 }
 
 
 void Fpga_Acquisition::init(const uint32_t nsamples, const uint32_t fft_size,
-    const int64_t resampled_fs, const uint32_t downsampling_filter_num, const uint32_t excludelimit, const volk_gnsssdr::vector<std::complex<float>> *prn_codes, const uint32_t num_prns, const bool enable_zero_padding)
+    const int64_t resampled_fs, const uint32_t downsampling_filter_num, const uint32_t excludelimit, const volk_gnsssdr::vector<std::complex<float>> &prn_codes, const uint32_t num_prns, const bool enable_zero_padding)
 {
     d_resampled_fs = resampled_fs;
     d_all_fft_codes_packed = std::vector<uint32_t>(num_prns * fft_size);
@@ -94,7 +93,7 @@ void Fpga_Acquisition::init(const uint32_t nsamples, const uint32_t fft_size,
             d_downsampling_filter_delay = d_downsampling_filter_specs[d_filter_num - 1].second;
         }
 
-    pack_fft_codes(d_nsamples, d_fft_size, num_prns, d_all_fft_codes_packed, *prn_codes, enable_zero_padding, d_IP_core_version);
+    pack_fft_codes(prn_codes, num_prns, enable_zero_padding);
 }
 
 
@@ -116,36 +115,36 @@ void Fpga_Acquisition::write_local_code()
         }
 }
 
-void Fpga_Acquisition::pack_fft_codes(const uint32_t nsamples, const uint32_t nsamples_total, const uint32_t num_prns, std::vector<uint32_t> &all_fft_codes_packed, const volk_gnsssdr::vector<std::complex<float>> &prn_codes, const bool enable_zero_padding, const uint32_t IP_core_version)
+void Fpga_Acquisition::pack_fft_codes(const volk_gnsssdr::vector<std::complex<float>> &prn_codes, const uint32_t num_prns, const bool enable_zero_padding)
 {
-    const auto fft_if = gnss_fft_fwd_make_unique(nsamples_total);
-    volk_gnsssdr::vector<std::complex<float>> code(nsamples_total);
-    volk_gnsssdr::vector<std::complex<float>> fft_code(nsamples_total);
+    const auto fft_if = gnss_fft_fwd_make_unique(d_fft_size);
+    volk_gnsssdr::vector<std::complex<float>> code(d_fft_size);
+    volk_gnsssdr::vector<std::complex<float>> fft_code(d_fft_size);
 
     for (uint32_t prn = 0; prn < num_prns; prn++)
         {
             // compute the FFT of the PRN code taking into account zero padding
-            std::copy(prn_codes.begin() + prn * nsamples, prn_codes.begin() + (prn + 1) * nsamples, code.begin());
+            std::copy(prn_codes.begin() + prn * d_nsamples, prn_codes.begin() + (prn + 1) * d_nsamples, code.begin());
             if (enable_zero_padding)
                 {
-                    if (IP_core_version < FPGA_IP_VERSION_1_2)
+                    if (d_IP_core_version < FPGA_IP_VERSION_1_2)
                         {
-                            std::copy(code.begin(), code.begin() + nsamples, code.begin() + nsamples);
-                            std::fill(code.begin() + (2 * nsamples), code.end(), std::complex<float>(0.0, 0.0));
+                            std::copy(code.begin(), code.begin() + d_nsamples, code.begin() + d_nsamples);
+                            std::fill(code.begin() + (2 * d_nsamples), code.end(), std::complex<float>(0.0, 0.0));
                         }
                     else
                         {
-                            std::fill(code.begin() + nsamples, code.end(), std::complex<float>(0.0, 0.0));
+                            std::fill(code.begin() + d_nsamples, code.end(), std::complex<float>(0.0, 0.0));
                         }
                 }
 
-            std::copy_n(code.data(), nsamples_total, fft_if->get_inbuf());
+            std::copy_n(code.data(), d_fft_size, fft_if->get_inbuf());
             fft_if->execute();
-            volk_32fc_conjugate_32fc(fft_code.data(), fft_if->get_outbuf(), nsamples_total);
+            volk_32fc_conjugate_32fc(fft_code.data(), fft_if->get_outbuf(), d_fft_size);
 
             // quantize the PRN code and pack it for the FPGA
             float max = 0;
-            for (uint32_t i = 0; i < nsamples_total; i++)
+            for (uint32_t i = 0; i < d_fft_size; i++)
                 {
                     if (std::abs(fft_code[i].real()) > max)
                         {
@@ -157,12 +156,12 @@ void Fpga_Acquisition::pack_fft_codes(const uint32_t nsamples, const uint32_t ns
                         }
                 }
 
-            for (uint32_t i = 0; i < nsamples_total; i++)
+            for (uint32_t i = 0; i < d_fft_size; i++)
                 {
                     const auto tmp = static_cast<int32_t>(std::floor(fft_code[i].real() * (std::pow(2, QUANT_BITS_LOCAL_CODE - 1) - 1) / max));
                     const auto tmp2 = static_cast<int32_t>(std::floor(fft_code[i].imag() * (std::pow(2, QUANT_BITS_LOCAL_CODE - 1) - 1) / max));
                     const auto local_code = (tmp & SELECT_LSBITS) | ((tmp2 * SHL_CODE_BITS) & SELECT_MSBITS);
-                    all_fft_codes_packed[i + nsamples_total * prn] = local_code & SELECT_ALL_CODE_BITS;
+                    d_all_fft_codes_packed[i + d_fft_size * prn] = local_code & SELECT_ALL_CODE_BITS;
                 }
         }
 }
@@ -173,9 +172,9 @@ void Fpga_Acquisition::open_device()
     // open communication with HW accelerator
     if ((d_fd = open(d_device_name.c_str(), O_RDWR | O_SYNC)) == -1)
         {
-            d_map_base = nullptr;
+            LOG(WARNING) << "Cannot open FPGA acquisition device " << d_device_name;
             std::cerr << "Cannot open FPGA acquisition device " << d_device_name << std::endl;
-            std::exit(0);
+            std::exit(EXIT_FAILURE);
         }
     d_map_base = reinterpret_cast<volatile uint32_t *>(mmap(nullptr, FPGA_PAGE_SIZE,
         PROT_READ | PROT_WRITE, MAP_SHARED, d_fd, 0));
@@ -183,10 +182,9 @@ void Fpga_Acquisition::open_device()
     if (d_map_base == MAP_FAILED)
         {
             close(d_fd);
-            d_fd = -1;
-            d_map_base = nullptr;
+            LOG(WARNING) << "Cannot map FPGA acquisition device " << d_device_name;
             std::cerr << "Cannot map FPGA acquisition device " << d_device_name << std::endl;
-            std::exit(0);
+            std::exit(EXIT_FAILURE);
         }
 }
 
@@ -209,14 +207,10 @@ void Fpga_Acquisition::fpga_acquisition_test_register()
 }
 
 
-uint32_t Fpga_Acquisition::read_ipcore_version() const
+void Fpga_Acquisition::read_ipcore_info(std::vector<std::pair<uint32_t, uint32_t>> &downsampling_filter_specs, uint32_t &max_FFT_size)
 {
-    return d_map_base[FPGA_IP_CORE_VERSION_REG_ADDR];
-}
-
-void Fpga_Acquisition::set_downsampling_factor(std::vector<std::pair<uint32_t, uint32_t>> &downsampling_filter_specs, uint32_t &max_FFT_size, const uint32_t IP_core_version)
-{
-    if (IP_core_version >= FPGA_IP_VERSION_1_1)
+    d_IP_core_version = d_map_base[FPGA_IP_CORE_VERSION_REG_ADDR];
+    if (d_IP_core_version >= FPGA_IP_VERSION_1_1)
         {
             // FPGA acquisition IP core version FPGA_IP_VERSION_1_1
             max_FFT_size = d_map_base[MAX_FFT_SIZE_REG_ADDR];

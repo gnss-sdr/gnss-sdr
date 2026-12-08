@@ -25,6 +25,7 @@
 #include "signal_flag.h"
 #include <gnuradio/runtime_types.h>
 #include <volk_gnsssdr/volk_gnsssdr_alloc.h>
+#include <complex>
 #include <cstddef>
 #include <cstdint>
 #include <memory>

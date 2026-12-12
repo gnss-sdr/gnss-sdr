@@ -73,6 +73,8 @@ option(ENABLE_LIMESDR "Enable the use of LimeSDR and Custom LimeSDR as signal so
 
 option(ENABLE_BLADERF "Enable the use of bladeRF front-ends as signal source, requires libbladeRF" OFF)
 
+option(ENABLE_SOAPYSDR "Enable the use of RF front-ends supported by SoapySDR as signal source, requires SoapySDR" OFF)
+
 option(ENABLE_POCKETSDR "Enable the use of Pocket SDR FE front-ends as signal source, requires gr-pocketsdr" OFF)
 
 option(ENABLE_FMCOMMS2 "Enable the use of FMCOMMS4-EBZ + ZedBoard hardware, requires gr-iio" OFF)
@@ -397,6 +399,7 @@ set(GNSSSDR_MATIO_MIN_VERSION "1.5.3")
 set(GNSSSDR_PROTOBUF_MIN_VERSION "3.0.0")
 set(GNSSSDR_PYTHON_MIN_VERSION "2.7")
 set(GNSSSDR_PYTHON3_MIN_VERSION "3.4")
+set(GNSSSDR_SOAPYSDR_MIN_VERSION "0.8.1")
 set(GNSSSDR_ABSEIL_MIN_VERSION "20240116")
 
 
@@ -2984,6 +2987,34 @@ endif()
 
 
 
+##########################################
+# SoapySDR - OPTIONAL
+# https://github.com/pothosware/SoapySDR
+##########################################
+find_package(SOAPYSDR)
+set_package_properties(SOAPYSDR PROPERTIES
+    PURPOSE "Used for communication with RF front-ends supported by SoapySDR driver modules."
+    TYPE OPTIONAL
+)
+if(ENABLE_SOAPYSDR)
+    if(SOAPYSDR_FOUND)
+        message(STATUS "The driver for SoapySDR front-ends will be compiled.")
+        message(STATUS " You can disable it with 'cmake -DENABLE_SOAPYSDR=OFF ..'")
+    else()
+        if(ENABLE_PACKAGING)
+            message(WARNING "SoapySDR has not been found. Source blocks depending on it will NOT be built.")
+        else()
+            message(FATAL_ERROR "SoapySDR required to build gnss-sdr with the optional SOAPYSDR driver")
+        endif()
+        set(ENABLE_SOAPYSDR OFF)
+    endif()
+else()
+    message(STATUS "The (optional) driver for SoapySDR front-ends is not enabled.")
+    message(STATUS " Enable it with 'cmake -DENABLE_SOAPYSDR=ON ..' to add support for RF front-ends with a SoapySDR driver module.")
+endif()
+
+
+
 ################################################
 # gr-pocketsdr - OPTIONAL
 # https://github.com/minhaj6/gr-pocketsdr
@@ -3471,6 +3502,7 @@ add_feature_info(ENABLE_UHD ENABLE_UHD "Enables UHD_Signal_Source for using RF f
 add_feature_info(ENABLE_OSMOSDR ENABLE_OSMOSDR "Enables Osmosdr_Signal_Source and RtlTcp_Signal_Source for using RF front-ends compatible with the OsmoSDR driver. Requires gr-osmosdr.")
 add_feature_info(ENABLE_LIMESDR ENABLE_LIMESDR "Enables Limesdr_Signal_Source. Requires gr-limesdr.")
 add_feature_info(ENABLE_BLADERF ENABLE_BLADERF "Enables Bladerf_Signal_Source. Requires libbladeRF.")
+add_feature_info(ENABLE_SOAPYSDR ENABLE_SOAPYSDR "Enables SoapySDR_Signal_Source for using RF front-ends with a SoapySDR driver module. Requires SoapySDR.")
 add_feature_info(ENABLE_POCKETSDR ENABLE_POCKETSDR "Enables Pocket_SDR_Signal_Source. Requires gr-pocketsdr.")
 add_feature_info(ENABLE_FMCOMMS2 ENABLE_FMCOMMS2 "Enables Fmcomms2_Signal_Source for FMCOMMS2/3/4 devices. Requires libiio, libad9361-dev, and gr-iio.")
 add_feature_info(ENABLE_PLUTOSDR ENABLE_PLUTOSDR "Enables Plutosdr_Signal_Source and Ad936x_Custom_Signal_Source for using ADALM-PLUTO boards. Requires libiio, libad9361-dev, and gr-iio.")

@@ -108,6 +108,13 @@ if(ENABLE_BLADERF)
     endif()
 endif()
 
+if(ENABLE_SOAPYSDR)
+    if(SOAPYSDR_FOUND)
+        list(APPEND OPT_DRIVER_SOURCES soapysdr_signal_source.cc)
+        list(APPEND OPT_DRIVER_HEADERS soapysdr_signal_source.h)
+    endif()
+endif()
+
 if(ENABLE_POCKETSDR)
     if(GRPOCKETSDR_FOUND)
         list(APPEND OPT_DRIVER_SOURCES pocket_sdr_signal_source.cc)

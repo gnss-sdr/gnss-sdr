@@ -136,6 +136,10 @@ if(ENABLE_BLADERF)
     target_compile_definitions(core_receiver PRIVATE -DBLADERF_DRIVER=1)
 endif()
 
+if(ENABLE_SOAPYSDR)
+    target_compile_definitions(core_receiver PRIVATE -DSOAPYSDR_DRIVER=1)
+endif()
+
 if(ENABLE_POCKETSDR)
     target_compile_definitions(core_receiver PRIVATE -DPOCKETSDR_DRIVER=1)
 endif()

@@ -273,6 +273,12 @@ All notable changes to GNSS-SDR will be documented in this file.
 - The `TIME OF FIRST OBS` record of RINEX observation files now holds the time
   of the first epoch written in the file, instead of the time of the first
   position fix.
+- Added a `SoapySDR_Signal_Source` for RF front-ends with a
+  [SoapySDR](https://github.com/pothosware/SoapySDR) driver module (RTL-SDR,
+  HackRF, LimeSDR, Airspy, SDRplay, PlutoSDR, among others), with one or more RF
+  channels. It requires SoapySDR v0.8.1 or newer and the `-DENABLE_SOAPYSDR=ON`
+  building flag. A sample configuration file is provided at
+  `conf/RealTime_input/gnss-sdr_GPS_L1_SoapySDR.conf`.
 
 ### Improvements in Maintainability:
 

@@ -152,6 +152,10 @@
 #include "bladerf_signal_source.h"
 #endif
 
+#if SOAPYSDR_DRIVER
+#include "soapysdr_signal_source.h"
+#endif
+
 #if POCKETSDR_DRIVER
 #include "pocket_sdr_signal_source.h"
 #endif
@@ -358,6 +362,12 @@ std::unique_ptr<SignalSourceInterface> get_signal_source_block(
     else if (implementation == "Bladerf_Signal_Source")
         {
             return std::make_unique<BladerfSignalSource>(configuration, role, in_streams, out_streams, queue);
+        }
+#endif
+#if SOAPYSDR_DRIVER
+    else if (implementation == "SoapySDR_Signal_Source")
+        {
+            return std::make_unique<SoapysdrSignalSource>(configuration, role, in_streams, out_streams, queue);
         }
 #endif
 #if POCKETSDR_DRIVER

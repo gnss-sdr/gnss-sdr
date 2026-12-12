@@ -91,6 +91,7 @@ information about this open-source, software-defined GNSS receiver.
     - [Build and install GNSS-SDR](#build-and-install-gnss-sdr)
       - [Build OSMOSDR support (OPTIONAL)](#build-osmosdr-support-optional)
       - [Build BladeRF support (OPTIONAL)](#build-bladerf-support-optional)
+      - [Build SoapySDR support (OPTIONAL)](#build-soapysdr-support-optional)
       - [Build FMCOMMS2 based SDR Hardware support (OPTIONAL)](#build-fmcomms2-based-sdr-hardware-support-optional)
       - [Build OpenCL support (OPTIONAL)](#build-opencl-support-optional)
       - [Build CUDA support (OPTIONAL)](#build-cuda-support-optional)
@@ -644,6 +645,49 @@ Note that, unlike the `Osmosdr_Signal_Source` path, `libbladeRF` exposes a
 single overall RX gain instead of separate LNA / VGA1 / VGA2 stages, and only
 single-channel (SISO) reception is currently supported (bladeRF 2.0 Micro xA9's
 second RX channel is not yet exposed).
+
+#### Build SoapySDR support (OPTIONAL)
+
+GNSS-SDR can use the RF front-ends supported by
+[SoapySDR](https://github.com/pothosware/SoapySDR) driver modules (RTL-SDR,
+HackRF, LimeSDR, Airspy, SDRplay, PlutoSDR, among others) through the
+`SoapySDR_Signal_Source`, which uses the SoapySDR library directly (`gr-soapy`
+and `gr-osmosdr` are not required). This requires SoapySDR v0.8.1 or newer and
+the driver module for your device. For instance, on Debian / Ubuntu:
+
+```
+$ sudo apt install libsoapysdr-dev soapysdr-tools soapysdr-module-rtlsdr
+```
+
+and on macOS using MacPorts:
+
+```
+$ sudo port install SoapySDR SoapyRTLSDR
+```
+
+or using Homebrew:
+
+```
+$ brew install soapysdr soapyrtlsdr
+```
+
+Check that your device is found with `SoapySDRUtil --find`, and then configure
+GNSS-SDR to build the `SoapySDR_Signal_Source` by:
+
+```
+$ cmake -S . -B build -DENABLE_SOAPYSDR=ON
+$ cmake --build build
+$ sudo cmake --install build
+```
+
+A sample configuration file is provided at
+[conf/RealTime_input/gnss-sdr_GPS_L1_SoapySDR.conf](./conf/RealTime_input/gnss-sdr_GPS_L1_SoapySDR.conf).
+The names of the antennas, gain elements, and settings accepted in the
+configuration depend on the driver, and are listed by
+`SoapySDRUtil --probe="driver=rtlsdr"` (replace `rtlsdr` by the driver of your
+device). Note that not all the devices supported by SoapySDR can work as radio
+frequency front-ends for proper GNSS signal reception, please check their
+specifications.
 
 #### Build FMCOMMS2 based SDR Hardware support (OPTIONAL)
 

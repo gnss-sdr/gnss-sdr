@@ -20,10 +20,12 @@
 #ifndef GNSS_SDR_SUPL_CLIENT_H
 #define GNSS_SDR_SUPL_CLIENT_H
 
+#if !USE_SUPL_LPP
 extern "C"
 {
 #include "supl.h"
 }
+#endif
 #include "agnss_ref_location.h"
 #include "agnss_ref_time.h"
 #include "galileo_almanac.h"
@@ -63,6 +65,15 @@ public:
     std::string server_name;
     int server_port;
     int request;
+#if USE_SUPL_LPP
+    // Systems to ask for, and connection timeout
+    bool use_gps;
+    bool use_galileo;
+    bool use_glonass;
+    int timeout_ms;
+    // Galileo F/NAV ephemeris; gal_ephemeris_map holds the I/NAV ones
+    std::map<int, Galileo_Ephemeris> gal_fnav_ephemeris_map;
+#endif
     // ephemeris map
     std::map<int, Gps_Ephemeris> gps_ephemeris_map;
     std::map<int, Galileo_Ephemeris> gal_ephemeris_map;
@@ -98,11 +109,13 @@ public:
      */
     int get_assistance(int i_mcc, int i_mns, int i_lac, int i_ci);
 
+#if !USE_SUPL_LPP
     /*
      * \brief Read the received SUPL data and stores it into the corresponding class members (gps_ephemeris_map, gps_almanac_map, gps_iono, gps_time, gps_utc, gps_acq_map, and gps_ref_loc)
      *
      */
     void read_supl_data();
+#endif
 
     /*!
      * \brief Read GPS NAV ephemeris map from XML file
@@ -250,20 +263,24 @@ public:
     bool save_ref_location_xml(const std::string& file_name,
         Agnss_Ref_Location& ref_location);
 
+#if !USE_SUPL_LPP
     /*
      * Prints SUPL data to std::cout. Use it for debug purposes only.
      */
     void print_assistance();
+#endif
 
 private:
     static bool is_gps_lnav_prn(uint32_t prn);
     static bool is_qzss_lnav_prn(uint32_t prn);
     static void restore_gps_lnav_ephemeris_metadata(Gps_Ephemeris& ephemeris);
     bool read_gal_almanac_from_gsa(const std::string& file_name);
+#if !USE_SUPL_LPP
     // assistance protocol structure
     supl_ctx_t ctx{};
     // assistance data
     supl_assist_t assist{};
+#endif
     // GSM CELL INFO
     int mcc;
     int mns;

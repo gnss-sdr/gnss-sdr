@@ -21,6 +21,12 @@
 #include "GNSS_MATH_CONSTANTS.h"
 #include "GPS_L1_CA.h"
 #include "gnss_satellite.h"
+#if USE_SUPL_LPP
+#include "lpp_agnss_mapper.h"
+#include "lpp_agnss_request.h"
+#include "supl_lpp_session.h"
+#include "supl_lpp_transport.h"
+#endif
 #include <boost/archive/xml_iarchive.hpp>
 #include <boost/archive/xml_oarchive.hpp>
 #include <boost/serialization/map.hpp>
@@ -45,12 +51,19 @@ constexpr uint32_t QZSS_LNAV_MIN_PRN = 193U;
 constexpr uint32_t QZSS_LNAV_MAX_PRN = 206U;
 }  // namespace
 
+#if USE_SUPL_LPP
+Gnss_Sdr_Supl_Client::Gnss_Sdr_Supl_Client()
+    : server_port(0), request(0), use_gps(true), use_galileo(false), use_glonass(false), timeout_ms(10000), mcc(0), mns(0), lac(0), ci(0)
+{
+}
+#else
 Gnss_Sdr_Supl_Client::Gnss_Sdr_Supl_Client()
     : server_port(0), request(0), mcc(0), mns(0), lac(0), ci(0)
 {
     supl_ctx_new(&ctx);
     assist = supl_assist_t();
 }
+#endif
 
 
 bool Gnss_Sdr_Supl_Client::is_gps_lnav_prn(uint32_t prn)
@@ -81,6 +94,118 @@ void Gnss_Sdr_Supl_Client::restore_gps_lnav_ephemeris_metadata(Gps_Ephemeris& ep
 }
 
 
+#if USE_SUPL_LPP
+int Gnss_Sdr_Supl_Client::get_assistance(int i_mcc, int i_mns, int i_lac, int i_ci)
+{
+    mcc = i_mcc;
+    mns = i_mns;
+    lac = i_lac;
+    ci = i_ci;
+
+    // request: 0 for almanacs, 1 for navigation models, 2 for neither, 3 for both
+    if (request < 0 || request > 3)
+        {
+            LOG(WARNING) << "SUPL: unknown request type " << request;
+            return 1;
+        }
+    Lpp_Agnss_Request wanted;
+    wanted.gps = use_gps;
+    wanted.galileo = use_galileo;
+    wanted.glonass = use_glonass;
+    wanted.navigation_model = request == 1 || request == 3;
+    wanted.almanac = request == 0 || request == 3;
+
+    Supl_Lpp_Cell cell;
+    cell.mcc = mcc;
+    cell.mnc = mns;
+    cell.lac = lac;
+    cell.ci = ci;
+
+    for (int attempt = 0; attempt < 2; attempt++)
+        {
+            Supl_Lpp_Tls_Stream stream;
+            if (!stream.open(server_name, server_port, timeout_ms))
+                {
+                    LOG(WARNING) << "SUPL: " << stream.last_error();
+                    return 1;
+                }
+            Supl_Lpp_Session session(&stream);
+            Supl_Lpp_Session::Result result = session.run(cell, wanted);
+            stream.close();
+            std::string reason = session.last_error();
+            Lpp_Agnss_Data data;
+            if (result == Supl_Lpp_Session::SESSION_OK && !lpp_agnss_map(session.assistance(), &data, &reason))
+                {
+                    result = Supl_Lpp_Session::SESSION_DECODE_ERROR;
+                }
+            if (result == Supl_Lpp_Session::SESSION_OK)
+                {
+                    for (const auto& note : data.notes)
+                        {
+                            LOG(INFO) << "SUPL: " << note;
+                        }
+                    for (const auto& eph : data.gps_ephemeris)
+                        {
+                            gps_ephemeris_map[eph.first] = eph.second;
+                        }
+                    for (const auto& eph : data.gal_inav_ephemeris)
+                        {
+                            gal_ephemeris_map[eph.first] = eph.second;
+                        }
+                    for (const auto& eph : data.gal_fnav_ephemeris)
+                        {
+                            gal_fnav_ephemeris_map[eph.first] = eph.second;
+                        }
+                    for (const auto& eph : data.glo_ephemeris)
+                        {
+                            glonass_gnav_ephemeris_map[eph.first] = eph.second;
+                        }
+                    for (const auto& alm : data.gps_almanac)
+                        {
+                            gps_almanac_map[alm.first] = alm.second;
+                        }
+                    if (data.gps_iono.valid)
+                        {
+                            gps_iono = data.gps_iono;
+                        }
+                    if (data.gal_iono.valid)
+                        {
+                            gal_iono = data.gal_iono;
+                        }
+                    if (data.gps_utc.valid)
+                        {
+                            gps_utc = data.gps_utc;
+                        }
+                    if (data.gal_utc.flag_utc_model || data.gal_utc.flag_GGTO)
+                        {
+                            gal_utc = data.gal_utc;
+                        }
+                    if (data.glo_utc.valid)
+                        {
+                            glo_gnav_utc = data.glo_utc;
+                        }
+                    if (data.ref_time.valid)
+                        {
+                            gps_time = data.ref_time;
+                        }
+                    if (data.ref_location.valid)
+                        {
+                            gps_ref_loc = data.ref_location;
+                        }
+                    return 0;
+                }
+            LOG(WARNING) << "SUPL: " << reason;
+            if (result != Supl_Lpp_Session::SESSION_DECODE_ERROR || !wanted.almanac)
+                {
+                    break;
+                }
+            // A server may send an almanac that does not decode
+            LOG(INFO) << "SUPL: asking again without almanacs";
+            wanted.almanac = false;
+        }
+    return 1;
+}
+#else
 void Gnss_Sdr_Supl_Client::print_assistance()
 {
     if (assist.set & SUPL_RRLP_ASSIST_REFTIME)
@@ -395,6 +520,7 @@ void Gnss_Sdr_Supl_Client::read_supl_data()
                 }
         }
 }
+#endif
 
 
 bool Gnss_Sdr_Supl_Client::load_ephemeris_xml(const std::string& file_name)

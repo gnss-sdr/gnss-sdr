@@ -2685,9 +2685,9 @@ bool GNSSFlowgraph::deterministic_configuration_is_supported()
         {
             unsupported.emplace_back("GNSS-SDR.enable_visibility_aware_search=true");
         }
-    if (configuration_->property("GNSS-SDR.SUPL_gps_enabled", false) || configuration_->property("GNSS-SDR.AGNSS_XML_enabled", false))
+    if (configuration_->property("GNSS-SDR.SUPL_enabled", false) || configuration_->property("GNSS-SDR.SUPL_gps_enabled", false) || configuration_->property("GNSS-SDR.AGNSS_XML_enabled", false))
         {
-            unsupported.emplace_back("GNSS assistance (GNSS-SDR.SUPL_gps_enabled or GNSS-SDR.AGNSS_XML_enabled)");
+            unsupported.emplace_back("GNSS assistance (GNSS-SDR.SUPL_enabled, GNSS-SDR.SUPL_gps_enabled or GNSS-SDR.AGNSS_XML_enabled)");
         }
     if (configuration_->property("GNSS-SDR.assist_dual_frequency_acq", false))
         {

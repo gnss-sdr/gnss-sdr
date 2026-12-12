@@ -1,0 +1,21 @@
+# SPDX-FileCopyrightText: 2026 Carles Fernandez-Prades <cfernandez(at)cttc.es>
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# A-GNSS subset of LPP-PDU-Definitions (3GPP TS 37.355) for GNSS-SDR.
+module LPP-PDU-Definitions
+root   LPP-Message
+stub   LPP-Unsupported
+
+# Messages the client neither sends nor acts on: it never reports location or
+# measurements, and it refuses a request for them without reading it.
+drop ^LPP-MessageBody\.c1\.(requestLocationInformation|provideLocationInformation)$
+
+# Positioning methods other than A-GNSS.
+drop-type ^(OTDOA|ECID|EPDU|TBS|Sensor|WLAN|BT|NR)-
+
+# High-accuracy, integrity and periodic extensions of A-GNSS.
+drop-type ^(GNSS-RTK|GLO-RTK|GNSS-SSR|GNSS-Integrity|GNSS-LOS-NLOS|GNSS-Periodic)
+
+# These share an addition group with SSR elements; dropping them lets the
+# whole group go, so a server that sends it is skipped instead of refused.
+drop ^GNSS-GenericAssistData(Req|Support)?Element\.navic-(DifferentialCorrections|GridModel)

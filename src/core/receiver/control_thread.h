@@ -166,6 +166,9 @@ private:
      * Read initial GNSS assistance from SUPL server or local XML files
      */
     void assist_GNSS();
+#if USE_SUPL_LPP
+    void request_supl_lpp_assistance();
+#endif
 
     void telecommand_listener();
     void keyboard_listener();

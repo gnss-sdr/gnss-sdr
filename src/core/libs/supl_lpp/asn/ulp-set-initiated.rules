@@ -1,0 +1,12 @@
+# SPDX-FileCopyrightText: 2026 Carles Fernandez-Prades <cfernandez(at)cttc.es>
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# Subset of OMA ULP 2.0 for a SET-initiated session:
+# SUPL START, RESPONSE, POS INIT, POS and END.
+module ULP
+root   ULP-PDU
+stub   ULP-Unsupported
+
+# Network-initiated sessions, alternative authentication, triggered sessions,
+# notifications and reports.
+drop ^UlpMessage\.ms(SUPLINIT|SUPLAUTHREQ|SUPLAUTHRESP|SUPLTRIGGEREDSTART|SUPLTRIGGEREDRESPONSE|SUPLTRIGGEREDSTOP|SUPLNOTIFY|SUPLNOTIFYRESPONSE|SUPLSETINIT|SUPLREPORT)$

@@ -8,7 +8,11 @@ protobuf_generate_cpp(PROTO_SRCS PROTO_HDRS ${GNSSSDR_SOURCE_DIR}/docs/protobuf/
 # Do not lint protoc-generated sources (honored by CMake >= 3.27)
 set_source_files_properties(${PROTO_SRCS} PROPERTIES SKIP_LINTING ON)
 
-add_subdirectory(supl)
+if(ENABLE_SUPL_LPP)
+    add_subdirectory(supl_lpp)
+else()
+    add_subdirectory(supl)
+endif()
 
 set(CORE_LIBS_SOURCES
     channel_event.cc
@@ -104,7 +108,6 @@ target_link_libraries(core_libs
         Gnuradio::runtime
         Gnuradio::pmt
         protobuf::libprotobuf
-        core_libs_supl
         core_system_parameters
         pvt_libs
     PRIVATE
@@ -139,6 +142,14 @@ if(GNURADIO_USES_STD_POINTERS)
     target_compile_definitions(core_libs
         PUBLIC -DGNURADIO_USES_STD_POINTERS=1
     )
+endif()
+
+# PUBLIC definition: gnss_sdr_supl_client.h switches its members on it.
+if(ENABLE_SUPL_LPP)
+    target_link_libraries(core_libs PRIVATE core_libs_supl_lpp)
+    target_compile_definitions(core_libs PUBLIC -DUSE_SUPL_LPP=1)
+else()
+    target_link_libraries(core_libs PUBLIC core_libs_supl)
 endif()
 
 target_include_directories(core_libs

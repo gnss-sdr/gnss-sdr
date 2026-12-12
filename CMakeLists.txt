@@ -146,6 +146,8 @@ option(Boost_USE_STATIC_LIBS "Use Boost static libs" OFF)
 
 option(ENABLE_GNUTLS "Forces linking against GnuTLS" OFF)
 
+option(ENABLE_SUPL_LPP "Use SUPL 2.0 with LPP instead of SUPL 1.0 with RRLP for assisted GNSS" OFF)
+
 if(ENABLE_PACKAGING)
     set(ENABLE_ARMA_NO_DEBUG ON)
     set(CMAKE_VERBOSE_MAKEFILE ON)
@@ -3530,6 +3532,7 @@ add_feature_info(ENABLE_GLOG_AND_GFLAGS ENABLE_GLOG_AND_GFLAGS "Forces the usage
 add_feature_info(ENABLE_OWN_ABSEIL ENABLE_OWN_ABSEIL "Forces downloading and building Abseil. Supersedes ENABLE_OWN_GLOG.")
 add_feature_info(ENABLE_OWN_ARMADILLO ENABLE_OWN_ARMADILLO "Forces the downloading and building of Armadillo.")
 add_feature_info(ENABLE_GNUTLS ENABLE_GNUTLS "Forces linking against GnuTLS instead of OpenSSL.")
+add_feature_info(ENABLE_SUPL_LPP ENABLE_SUPL_LPP "Enables SUPL 2.0 with LPP instead of SUPL 1.0 with RRLP for assisted GNSS.")
 add_feature_info(ENABLE_LOG ENABLE_LOG "Enables runtime internal logging.")
 add_feature_info(ENABLE_ORC ENABLE_ORC "Use the Optimized Inner Loop Runtime Compiler (ORC) for building volk_gnsssdr.")
 add_feature_info(ENABLE_STRIP ENABLE_STRIP "Enables the generation of stripped binaries (without debugging symbols).")

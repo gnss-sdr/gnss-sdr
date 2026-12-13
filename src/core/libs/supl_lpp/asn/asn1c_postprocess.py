@@ -27,8 +27,11 @@ import os
 import re
 import sys
 
+# Tags written to the generated files, not those of this script
+# REUSE-IgnoreStart
 LICENSE = "SPDX-License-Identifier: BSD-2-Clause"
 NOTICE = "SPDX-FileCopyrightText: (c) 2003-2017 Lev Walkin <vlm@lionet.info> and contributors. All rights reserved."
+# REUSE-IgnoreEnd
 LEFT_OUT = ("Makefile.am.libasncodec", "asn_constant.h")
 
 
@@ -116,8 +119,10 @@ def main():
     with open(os.path.join(out, "asn_sources.cmake"), "w", encoding="utf-8") as f:
         f.write("# GNSS-SDR is a Global Navigation Satellite System software-defined receiver.\n")
         f.write("# This file is part of GNSS-SDR.\n#\n")
+        # REUSE-IgnoreStart
         f.write("# SPDX-FileCopyrightText: 2026 C. Fernandez-Prades cfernandez(at)cttc.es\n")
         f.write("# SPDX-License-Identifier: BSD-3-Clause\n\n")
+        # REUSE-IgnoreEnd
         f.write("# Written by asn/generate.sh. Do not edit.\n")
         for dst, var in (("asn-runtime", "RUNTIME"), ("asn-lpp", "LPP"), ("asn-ulp2", "ULP2")):
             for ext, kind in ((".c", "SOURCES"), (".h", "HEADERS")):

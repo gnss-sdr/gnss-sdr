@@ -55,6 +55,11 @@ constexpr int kDataCheckEveryNTicks = 20;
 // velocity/clock estimate through a solution outage.
 constexpr double kMaxDopplerFixAgeS = 1.0;
 
+// Bound of (satellite speed) / (receiver-satellite range), in 1/s: about 4 km/s
+// over the 19100 km altitude of the lowest constellation (GLONASS) at zenith.
+// About 1.1 Hz of geometric Doppler per kilometer of position error in L1.
+constexpr double kMaxLineOfSightRotationRate = 4000.0 / 19.1e6;
+
 // Integration step of the GLONASS ephemeris orbit model, as in RTKLIB's
 // geph2pos().
 constexpr double kGlonassIntegrationStepS = 60.0;
@@ -235,7 +240,10 @@ SatelliteVisibility::SatelliteVisibility(const std::shared_ptr<ConfigurationInte
       have_agnss_reference_(false),
       agnss_ref_lat_deg_(0.0),
       agnss_ref_lon_deg_(0.0),
-      agnss_ref_utc_time_(0),
+      agnss_ref_position_uncertainty_m_(0.0),
+      agnss_ref_receiver_time_s_(0.0),
+      agnss_ref_location_configured_(false),
+      agnss_ref_time_configured_(false),
       doppler_prediction_before_fix_(configuration->property("GNSS-SDR.doppler_prediction_before_fix", false)),
       clock_frequency_offset_ppm_(configuration->property("GNSS-SDR.clock_frequency_offset_ppm", 0.0)),
       clock_frequency_max_error_ppm_(configuration->property("GNSS-SDR.clock_frequency_max_error_ppm", std::numeric_limits<double>::quiet_NaN())),
@@ -256,13 +264,27 @@ SatelliteVisibility::SatelliteVisibility(const std::shared_ptr<ConfigurationInte
     const Agnss_Ref_Location parsed_location = parse_agnss_ref_location(
         configuration->property("GNSS-SDR.AGNSS_ref_location", std::string("")));
     have_agnss_reference_ = parsed_location.valid;
+    agnss_ref_location_configured_ = parsed_location.valid;
     agnss_ref_lat_deg_ = parsed_location.lat;
     agnss_ref_lon_deg_ = parsed_location.lon;
+    const double position_uncertainty_m = configuration->property("GNSS-SDR.AGNSS_ref_location_uncertainty_m", 0.0);
+    if (std::isfinite(position_uncertainty_m) && position_uncertainty_m >= 0.0)
+        {
+            agnss_ref_position_uncertainty_m_ = position_uncertainty_m;
+        }
+    else
+        {
+            LOG(WARNING) << "GNSS-SDR.AGNSS_ref_location_uncertainty_m must be a non-negative number of meters; using 0";
+        }
 
-    const Agnss_Ref_Time parsed_time = parse_agnss_ref_utc_time(
-        configuration->property("GNSS-SDR.AGNSS_ref_utc_time", std::string("")));
-    // A non-empty malformed string also falls back to wall-clock time.
-    agnss_ref_utc_time_ = parsed_time.valid ? static_cast<time_t>(parsed_time.seconds) : std::time(nullptr);
+    const std::string ref_time_str = configuration->property("GNSS-SDR.AGNSS_ref_utc_time", std::string(""));
+    const Agnss_Ref_Time parsed_time = parse_agnss_ref_utc_time(ref_time_str);
+    // An empty or malformed string falls back to wall-clock time, which a
+    // server time may replace.
+    agnss_ref_time_configured_ = parsed_time.valid && !ref_time_str.empty();
+    gtime_t utc_gtime{};
+    utc_gtime.time = parsed_time.valid ? static_cast<time_t>(parsed_time.seconds) : std::time(nullptr);
+    agnss_ref_gps_time_ = utc2gpst(utc_gtime);
 
     // Same GNSS-SDR.<System>_banned_prns parsing as GNSSFlowgraph::set_signals_list().
     for (const std::string system : {"GPS", "Galileo", "Beidou", "Glonass", "QZSS"})
@@ -865,6 +887,54 @@ void SatelliteVisibility::SetCommandReference(time_t utc_time, const std::array<
 }
 
 
+void SatelliteVisibility::SetAgnssReference(const Agnss_Ref_Location& location, double position_uncertainty_m,
+    const Agnss_Ref_Time& time, double receiver_time_s)
+{
+    bool changed = false;
+    if (location.valid && agnss_ref_location_configured_)
+        {
+            LOG(INFO) << "[visibility] reference position from the server not used: GNSS-SDR.AGNSS_ref_location is configured";
+        }
+    if (time.valid && agnss_ref_time_configured_)
+        {
+            LOG(INFO) << "[visibility] reference time from the server not used: GNSS-SDR.AGNSS_ref_utc_time is configured";
+        }
+    if (location.valid && !agnss_ref_location_configured_ && std::isfinite(location.lat) && std::isfinite(location.lon) &&
+        std::abs(location.lat) <= 90.0 && std::abs(location.lon) <= 180.0 &&
+        std::isfinite(position_uncertainty_m) && position_uncertainty_m >= 0.0)
+        {
+            have_agnss_reference_ = true;
+            agnss_ref_lat_deg_ = location.lat;
+            agnss_ref_lon_deg_ = location.lon;
+            agnss_ref_position_uncertainty_m_ = position_uncertainty_m;
+            agnss_ref_location_from_server_ = true;
+            changed = true;
+            LOG(INFO) << "[visibility] AGNSS reference position from the server: " << location.lat << ", " << location.lon
+                      << " +/- " << position_uncertainty_m << " m";
+        }
+    if (time.valid && !agnss_ref_time_configured_ && std::isfinite(time.week) && std::isfinite(time.tow) &&
+        time.week >= 1024.0 && time.tow >= 0.0 && time.tow < 604800.0 && std::isfinite(receiver_time_s))
+        {
+            agnss_ref_gps_time_ = gpst2time(static_cast<int>(time.week), time.tow);
+            agnss_ref_receiver_time_s_ = receiver_time_s;
+            changed = true;
+            LOG(INFO) << "[visibility] AGNSS reference time from the server: GPS week " << time.week << ", TOW " << time.tow
+                      << " s at sample time " << receiver_time_s << " s";
+        }
+    if (changed)
+        {
+            agnss_reference_changed_ = true;
+            ticks_since_data_check_ = kDataCheckEveryNTicks;
+        }
+}
+
+
+gtime_t SatelliteVisibility::AgnssReferenceEpoch(double receiver_time_s) const
+{
+    return timeadd(agnss_ref_gps_time_, receiver_time_s - agnss_ref_receiver_time_s_);
+}
+
+
 bool SatelliteVisibility::Tick(const std::shared_ptr<PvtInterface>& pvt_ptr, const Monitor_Pvt& fix_status,
     double receiver_time_s)
 {
@@ -886,6 +956,7 @@ bool SatelliteVisibility::Tick(const std::shared_ptr<PvtInterface>& pvt_ptr, con
     last_fix_valid_ = fix_valid;
 
     std::array<float, 3> LLH{};
+    bool using_agnss_reference = false;
     gtime_t gps_gtime{};
     if (have_command_reference_)
         {
@@ -913,15 +984,13 @@ bool SatelliteVisibility::Tick(const std::shared_ptr<PvtInterface>& pvt_ptr, con
         }
     else if (have_agnss_reference_)
         {
+            using_agnss_reference = true;
             LLH[0] = static_cast<float>(agnss_ref_lat_deg_);
             LLH[1] = static_cast<float>(agnss_ref_lon_deg_);
             LLH[2] = 0.0F;
-            gtime_t utc_gtime{};
-            // Configured AGNSS_ref_utc_time (wall clock if unset): in replay
-            // runs the host clock is unrelated to the samples' GNSS time.
-            utc_gtime.time = agnss_ref_utc_time_;
-            utc_gtime.sec = 0.0;
-            gps_gtime = timeadd(utc2gpst(utc_gtime), receiver_time_s);
+            // Configured AGNSS_ref_utc_time, server time, or wall clock: in
+            // replay runs the latter two are unrelated to the samples' GNSS time.
+            gps_gtime = AgnssReferenceEpoch(receiver_time_s);
         }
     else
         {
@@ -952,8 +1021,9 @@ bool SatelliteVisibility::Tick(const std::shared_ptr<PvtInterface>& pvt_ptr, con
 
     const bool expired = rx_time_s >= next_expiry_deadline_rx_time_;
 
-    const bool reference_changed = command_reference_changed_;
+    const bool reference_changed = command_reference_changed_ || agnss_reference_changed_;
     command_reference_changed_ = false;
+    agnss_reference_changed_ = false;
     if (!reference_changed && !fix_became_valid && !data_changed && !interval_elapsed && !moved_significantly && !expired)
         {
             return false;
@@ -975,6 +1045,9 @@ bool SatelliteVisibility::Tick(const std::shared_ptr<PvtInterface>& pvt_ptr, con
 
     std::vector<std::pair<int, Gnss_Satellite>> below_mask;
     double seconds_until_next_expiry = std::numeric_limits<double>::infinity();
+    // A reference position from a server is only that of the configured cell:
+    // it orders the search, but it does not exclude satellites below the mask.
+    const bool exclusion_allowed = !(using_agnss_reference && agnss_ref_location_from_server_);
     const auto elevations = compute_visible_satellites(pvt_ptr, gps_gtime, r_eb_e, elevation_mask_deg_,
         &below_mask, almanac_max_age_s_,
         needs_full_recompute ? &seconds_until_next_expiry : nullptr,
@@ -1016,7 +1089,11 @@ bool SatelliteVisibility::Tick(const std::shared_ptr<PvtInterface>& pvt_ptr, con
         {
             const auto key = std::make_pair(entry.second.get_system(), entry.second.get_PRN());
             reference_elevation_deg_[key] = entry.first;
-            new_excluded.emplace(key);
+            // Above the mask, it is unhealthy: excluded wherever the receiver is
+            if (exclusion_allowed || static_cast<double>(entry.first) > elevation_mask_deg_)
+                {
+                    new_excluded.emplace(key);
+                }
         }
 
     const bool changed = (new_visible != visible_) || (new_excluded != excluded_);
@@ -1238,10 +1315,7 @@ bool SatelliteVisibility::PredictedDopplerHz(const std::shared_ptr<PvtInterface>
             // gives the matching search half-width.
             lat_deg = agnss_ref_lat_deg_;
             lon_deg = agnss_ref_lon_deg_;
-            gtime_t utc_gtime{};
-            utc_gtime.time = agnss_ref_utc_time_;
-            utc_gtime.sec = 0.0;
-            gps_gtime = timeadd(utc2gpst(utc_gtime), receiver_time_s);
+            gps_gtime = AgnssReferenceEpoch(receiver_time_s);
             clock_drift_ppm = clock_frequency_offset_ppm_;
         }
 
@@ -1376,7 +1450,10 @@ double SatelliteVisibility::PredictedDopplerUncertaintyHz(const Monitor_Pvt& fix
     const double carrier_freq_hz = freq_it->second;
     const double clock_uncertainty_hz = clock_frequency_max_error_ppm_ * 1.0e-6 * carrier_freq_hz;
     const double velocity_uncertainty_hz = (receiver_max_velocity_m_s_ / SPEED_OF_LIGHT_M_S) * carrier_freq_hz;
-    return clock_uncertainty_hz + velocity_uncertainty_hz;
+    // Moving the receiver by dr turns the line of sight by at most dr / range,
+    // changing the range rate by at most (satellite speed) * dr / range.
+    const double position_uncertainty_hz = kMaxLineOfSightRotationRate * agnss_ref_position_uncertainty_m_ / SPEED_OF_LIGHT_M_S * carrier_freq_hz;
+    return clock_uncertainty_hz + velocity_uncertainty_hz + position_uncertainty_hz;
 }
 
 

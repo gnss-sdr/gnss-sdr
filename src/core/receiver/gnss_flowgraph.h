@@ -59,6 +59,8 @@
  * \{ */
 
 
+class Agnss_Ref_Location;
+class Agnss_Ref_Time;
 class ChannelInterface;
 class ConfigurationInterface;
 class GNSSBlockInterface;
@@ -180,6 +182,16 @@ public:
      * refreshes visibility. Called by the control thread.
      */
     void UpdateVisibilityReference(time_t utc_time, const std::array<float, 3>& LLH);
+
+    /*!
+     * \brief Gives the reference position and time of an assistance server to
+     * the visibility-aware search, the time anchored to the current sample
+     * time minus \a answer_age_s, the time elapsed since the server answered,
+     * and refreshes visibility. See SatelliteVisibility::SetAgnssReference().
+     * Called by the control thread.
+     */
+    void SetAgnssVisibilityReference(const Agnss_Ref_Location& location, double position_uncertainty_m,
+        const Agnss_Ref_Time& time, double answer_age_s);
 
     /*!
      * \brief Whether GNSS-SDR.enable_visibility_aware_search is on, so callers can

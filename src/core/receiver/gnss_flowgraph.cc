@@ -2554,6 +2554,23 @@ void GNSSFlowgraph::UpdateVisibilityReference(time_t utc_time, const std::array<
 }
 
 
+void GNSSFlowgraph::SetAgnssVisibilityReference(const Agnss_Ref_Location& location, double position_uncertainty_m,
+    const Agnss_Ref_Time& time, double answer_age_s)
+{
+    if (!visibility_aware_search_enabled())
+        {
+            return;
+        }
+    {
+        std::lock_guard<std::mutex> lock(signal_list_mutex_);
+        double receiver_time_s = 0.0;
+        channels_status_->get_current_status_pvt(&receiver_time_s);
+        satellite_visibility_->SetAgnssReference(location, position_uncertainty_m, time, receiver_time_s - std::max(0.0, answer_age_s));
+    }
+    MaybeUpdateVisibility();
+}
+
+
 void GNSSFlowgraph::MaybeUpdateVisibility()
 {
     if (!satellite_visibility_ || !satellite_visibility_->enabled())

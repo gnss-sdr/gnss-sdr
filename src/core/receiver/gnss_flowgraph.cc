@@ -36,6 +36,7 @@
 #include "channel.h"
 #include "channel_fsm.h"
 #include "channel_interface.h"
+#include "coarse_time_reference.h"
 #include "configuration_interface.h"
 #include "deterministic_clock.h"
 #include "gnss_block_factory.h"
@@ -156,6 +157,7 @@ GNSSFlowgraph::GNSSFlowgraph(std::shared_ptr<ConfigurationInterface> configurati
       enable_osnma_rx_(false),
       enable_e6_has_rx_(false),
       deterministic_(configuration_->property("GNSS-SDR.deterministic", false)),
+      coarse_time_navigation_(configuration_->property("GNSS-SDR.coarse_time_navigation", false)),
       doppler_prediction_max_failures_(static_cast<uint32_t>(std::max(0, configuration_->property("GNSS-SDR.doppler_prediction_max_failures", 2))))
 {
     enable_fpga_offloading_ = configuration_->property("GNSS-SDR.enable_FPGA", false);
@@ -2596,7 +2598,7 @@ void GNSSFlowgraph::UpdateVisibilityReference(time_t utc_time, const std::array<
 void GNSSFlowgraph::SetAgnssVisibilityReference(const Agnss_Ref_Location& location, double position_uncertainty_m,
     const Agnss_Ref_Time& time, double answer_age_s)
 {
-    if (!visibility_aware_search_enabled())
+    if (!visibility_aware_search_enabled() && !coarse_time_navigation_)
         {
             return;
         }
@@ -2607,6 +2609,24 @@ void GNSSFlowgraph::SetAgnssVisibilityReference(const Agnss_Ref_Location& locati
         satellite_visibility_->SetAgnssReference(location, position_uncertainty_m, time, receiver_time_s - std::max(0.0, answer_age_s));
     }
     MaybeUpdateVisibility();
+}
+
+
+void GNSSFlowgraph::SendCoarseTimeReference()
+{
+    if (!coarse_time_navigation_ || !satellite_visibility_ || channels_.empty())
+        {
+            return;
+        }
+    Coarse_Time_Reference reference;
+    {
+        std::lock_guard<std::mutex> lock(signal_list_mutex_);
+        reference = satellite_visibility_->CoarseTimeReference();
+    }
+    if (reference.valid)
+        {
+            send_telemetry_msg(pmt::make_any(std::make_shared<Coarse_Time_Reference>(reference)));
+        }
 }
 
 
@@ -2750,6 +2770,10 @@ bool GNSSFlowgraph::deterministic_configuration_is_supported()
     if (configuration_->property("GNSS-SDR.assist_dual_frequency_acq", false))
         {
             unsupported.emplace_back("GNSS-SDR.assist_dual_frequency_acq=true");
+        }
+    if (coarse_time_navigation_)
+        {
+            unsupported.emplace_back("GNSS-SDR.coarse_time_navigation=true");
         }
     // The PVT applies authentication results, HAS corrections and NTRIP
     // corrections when they arrive, not at a stamped epoch

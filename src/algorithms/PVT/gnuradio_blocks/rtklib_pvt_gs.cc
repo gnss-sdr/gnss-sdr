@@ -280,6 +280,7 @@ rtklib_pvt_gs::rtklib_pvt_gs(uint32_t nchannels,
       d_beidou_cnav1_page_data_sptr_type_hash_code(typeid(std::shared_ptr<Beidou_Cnav1_PageData_Message>).hash_code()),
       d_sbas_raw_message_sptr_type_hash_code(typeid(std::shared_ptr<Sbas_Raw_Message>).hash_code()),
       d_galileo_has_data_sptr_type_hash_code(typeid(std::shared_ptr<Galileo_HAS_data>).hash_code()),
+      d_coarse_time_reference_sptr_type_hash_code(typeid(std::shared_ptr<Coarse_Time_Reference>).hash_code()),
       d_rinex_version(conf_.rinex_version),
       d_rx_time(0.0),
       d_rx_clock_offset_t0_s(0.0),
@@ -2193,6 +2194,11 @@ void rtklib_pvt_gs::msg_handler_telemetry(const pmt::pmt_t& msg)
                     DLOG(INFO) << "SBAS MT" << sbas_message->message_type()
                                << " from PRN " << sbas_message->prn()
                                << " forwarded to the RTKLIB correction engine";
+                }
+            else if (msg_type_hash_code == d_coarse_time_reference_sptr_type_hash_code)
+                {
+                    d_coarse_time_reference = *wht::any_cast<std::shared_ptr<Coarse_Time_Reference>>(pmt::any_ref(msg));
+                    DLOG(INFO) << "A priori position and time of the receiver have arrived";
                 }
             else
                 {

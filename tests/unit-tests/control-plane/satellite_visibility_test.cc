@@ -17,6 +17,7 @@
 #include "agnss_ref_location.h"
 #include "agnss_ref_time.h"
 #include "channel_status_msg_receiver.h"
+#include "coarse_time_reference.h"
 #include "geofunctions.h"
 #include "gnss_frequencies.h"
 #include "gnss_sdr_sample_counter.h"
@@ -704,6 +705,54 @@ TEST_F(SatelliteVisibilityTest, ServerPositionExcludesNoSatelliteBeforeTheFix)
     configured.SetAgnssReference(Agnss_Ref_Location(), 0.0, server_time, 0.0);
     configured.Tick(pvt, no_fix, 0.0);
     EXPECT_TRUE(configured.IsSearchExcluded(satellite));
+}
+
+
+TEST_F(SatelliteVisibilityTest, CoarseTimeReferenceTellsWhereItsTimeComesFrom)
+{
+    SatelliteVisibility nothing(configuration);
+    EXPECT_FALSE(nothing.CoarseTimeReference().valid);
+
+    // A server position and time, the time tied to the sample time
+    SatelliteVisibility server(configuration);
+    server.SetAgnssReference(ServerLocation(40.0, -3.0), 30000.0, ServerTime(static_cast<int>(fix.week), fix.RX_time), 7.0);
+    const Coarse_Time_Reference from_server = server.CoarseTimeReference();
+    EXPECT_TRUE(from_server.valid);
+    EXPECT_DOUBLE_EQ(from_server.lat_deg, 40.0);
+    EXPECT_DOUBLE_EQ(from_server.lon_deg, -3.0);
+    EXPECT_DOUBLE_EQ(from_server.position_uncertainty_m, 30000.0);
+    EXPECT_EQ(from_server.gps_week, static_cast<int32_t>(fix.week));
+    EXPECT_NEAR(from_server.gps_tow_s, fix.RX_time, 1.0e-6);
+    EXPECT_DOUBLE_EQ(from_server.receiver_time_s, 7.0);
+    EXPECT_EQ(from_server.time_source, Coarse_Time_Reference::Time_Source::Server);
+
+    // A configured position alone: the time is that of the host computer
+    configuration->set_property("GNSS-SDR.AGNSS_ref_location", "41,2");
+    SatelliteVisibility host(configuration);
+    const Coarse_Time_Reference from_host = host.CoarseTimeReference();
+    EXPECT_TRUE(from_host.valid);
+    EXPECT_DOUBLE_EQ(from_host.lat_deg, 41.0);
+    EXPECT_DOUBLE_EQ(from_host.lon_deg, 2.0);
+    EXPECT_DOUBLE_EQ(from_host.receiver_time_s, 0.0);
+    EXPECT_EQ(from_host.time_source, Coarse_Time_Reference::Time_Source::System_Clock);
+
+    // A configured time is not replaced by that of the server
+    const auto utc = gpst2utc(gpst2time(fix.week, fix.RX_time));
+    char utc_str[32];
+    double epoch[6];
+    time2epoch(utc, epoch);
+    std::snprintf(utc_str, sizeof(utc_str), "%02d/%02d/%04d %02d:%02d:%02d", static_cast<int>(epoch[2]), static_cast<int>(epoch[1]),
+        static_cast<int>(epoch[0]), static_cast<int>(epoch[3]), static_cast<int>(epoch[4]), static_cast<int>(epoch[5]));
+    configuration->set_property("GNSS-SDR.AGNSS_ref_utc_time", utc_str);
+    SatelliteVisibility configured(configuration);
+    configured.SetAgnssReference(ServerLocation(40.0, -3.0), 30000.0, ServerTime(static_cast<int>(fix.week), fix.RX_time + 3600.0), 5.0);
+    const Coarse_Time_Reference from_configuration = configured.CoarseTimeReference();
+    EXPECT_TRUE(from_configuration.valid);
+    EXPECT_DOUBLE_EQ(from_configuration.lat_deg, 41.0);
+    EXPECT_EQ(from_configuration.gps_week, static_cast<int32_t>(fix.week));
+    EXPECT_NEAR(from_configuration.gps_tow_s, fix.RX_time, 1.0);
+    EXPECT_DOUBLE_EQ(from_configuration.receiver_time_s, 0.0);
+    EXPECT_EQ(from_configuration.time_source, Coarse_Time_Reference::Time_Source::Configuration);
 }
 
 

@@ -194,6 +194,13 @@ public:
         const Agnss_Ref_Time& time, double answer_age_s);
 
     /*!
+     * \brief With GNSS-SDR.coarse_time_navigation, sends the AGNSS reference
+     * position and time in use to the PVT block. Needs the flowgraph running.
+     * Called by the control thread once the assistance has been requested.
+     */
+    void SendCoarseTimeReference();
+
+    /*!
      * \brief Whether GNSS-SDR.enable_visibility_aware_search is on, so callers can
      * skip the legacy get_visible_sats()/priorize_satellites() startup reorder that
      * MaybeUpdateVisibility() supersedes.
@@ -420,6 +427,7 @@ private:
     bool enable_e6_has_rx_;
     bool enable_secondary_signal_status_gating_;
     bool deterministic_;
+    bool coarse_time_navigation_;
 
     // Doppler windows predicted before the first fix may be wrong: after
     // GNSS-SDR.doppler_prediction_max_failures failed acquisitions of a

@@ -925,6 +925,7 @@ void SatelliteVisibility::SetAgnssReference(const Agnss_Ref_Location& location, 
         {
             agnss_ref_gps_time_ = gpst2time(static_cast<int>(time.week), time.tow);
             agnss_ref_receiver_time_s_ = receiver_time_s;
+            agnss_ref_time_from_server_ = true;
             changed = true;
             LOG(INFO) << "[visibility] AGNSS reference time from the server: GPS week " << time.week << ", TOW " << time.tow
                       << " s at sample time " << receiver_time_s << " s";
@@ -934,6 +935,29 @@ void SatelliteVisibility::SetAgnssReference(const Agnss_Ref_Location& location, 
             agnss_reference_changed_ = true;
             ticks_since_data_check_ = kDataCheckEveryNTicks;
         }
+}
+
+
+Coarse_Time_Reference SatelliteVisibility::CoarseTimeReference() const
+{
+    Coarse_Time_Reference reference;
+    reference.lat_deg = agnss_ref_lat_deg_;
+    reference.lon_deg = agnss_ref_lon_deg_;
+    reference.position_uncertainty_m = agnss_ref_position_uncertainty_m_;
+    int week = 0;
+    reference.gps_tow_s = time2gpst(agnss_ref_gps_time_, &week);
+    reference.gps_week = week;
+    reference.receiver_time_s = agnss_ref_receiver_time_s_;
+    if (agnss_ref_time_from_server_)
+        {
+            reference.time_source = Coarse_Time_Reference::Time_Source::Server;
+        }
+    else
+        {
+            reference.time_source = agnss_ref_time_configured_ ? Coarse_Time_Reference::Time_Source::Configuration : Coarse_Time_Reference::Time_Source::System_Clock;
+        }
+    reference.valid = have_agnss_reference_;
+    return reference;
 }
 
 

@@ -502,6 +502,7 @@ int ControlThread::run()
 
     // Assistance messages require the running flowgraph.
     assist_GNSS();
+    flowgraph_->SendCoarseTimeReference();
     // assist_GNSS() classifies the AGNSS reference; event_dispatcher() handles
     // later updates and restarts idle acquisition.
     // Start the keyboard listener.

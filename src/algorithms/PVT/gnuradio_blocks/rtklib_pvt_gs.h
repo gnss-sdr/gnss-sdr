@@ -17,6 +17,7 @@
 #ifndef GNSS_SDR_RTKLIB_PVT_GS_H
 #define GNSS_SDR_RTKLIB_PVT_GS_H
 
+#include "coarse_time_reference.h"
 #include "deterministic_clock.h"
 #include "gnss_block_interface.h"
 #include "gnss_sdr_make_unique.h"
@@ -342,6 +343,9 @@ private:
 
     std::queue<GnssTime> d_TimeChannelTagTimestamps;
 
+    // A priori position and time of the receiver, sent by the flowgraph
+    Coarse_Time_Reference d_coarse_time_reference;
+
     boost::posix_time::time_duration d_utc_diff_time;
     const std::unique_ptr<Geohash> d_geohash;
 
@@ -378,6 +382,7 @@ private:
     const size_t d_beidou_cnav1_page_data_sptr_type_hash_code;
     const size_t d_sbas_raw_message_sptr_type_hash_code;
     const size_t d_galileo_has_data_sptr_type_hash_code;
+    const size_t d_coarse_time_reference_sptr_type_hash_code;
 
     const double d_rinex_version;
     double d_rx_time;

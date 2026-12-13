@@ -17,6 +17,7 @@
 #ifndef GNSS_SDR_SATELLITE_VISIBILITY_H
 #define GNSS_SDR_SATELLITE_VISIBILITY_H
 
+#include "coarse_time_reference.h"
 #include "gnss_satellite.h"
 #include "rtklib.h"  // for gtime_t
 #include <armadillo>
@@ -112,6 +113,14 @@ public:
      */
     void SetAgnssReference(const Agnss_Ref_Location& location, double position_uncertainty_m,
         const Agnss_Ref_Time& time, double receiver_time_s);
+
+    /*!
+     * \brief The AGNSS reference position and time in use, whether they come
+     * from the configuration or from the server. Without a reference time,
+     * it is that of the clock of the host computer when the receiver
+     * started. Not valid without a reference position.
+     */
+    Coarse_Time_Reference CoarseTimeReference() const;
 
     /*!
      * \brief Before the first fix, estimates the offset of the receiver
@@ -230,6 +239,7 @@ private:
     bool agnss_ref_location_configured_;
     bool agnss_ref_time_configured_;
     bool agnss_ref_location_from_server_{false};
+    bool agnss_ref_time_from_server_{false};
     bool agnss_reference_changed_{false};
 
     // Oscillator offset learned before the first fix (ppm, NaN until then),

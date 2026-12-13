@@ -291,6 +291,9 @@ All notable changes to GNSS-SDR will be documented in this file.
 - The assistance data read from XML files (`GNSS-SDR.AGNSS_XML_enabled=true`)
   now includes BeiDou B1I and B3I ephemerides, ionospheric and UTC models and
   almanacs, GLONASS almanacs and the QZSS UTC model.
+- The PVT block now decodes SBAS L1 message types 12 (SBAS network time/UTC
+  offset parameters, GPS week and time of week) and 17 (GEO almanacs), and
+  writes their contents to the log. They do not change the PVT solution.
 
 ### Improvements in Maintainability:
 

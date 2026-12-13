@@ -715,7 +715,7 @@ int sbas_l1_telemetry_decoder_gs::general_work(int noutput_items __attribute__((
             //   [x] MT6  — Integrity information (UDREI for all 51 mask slots)
             //   [x] MT7  — Fast correction degradation factors (aij table)
             //   [x] MT9  — GEO navigation message (ECEF pos/vel, URA, t0)
-            //   [ ] MT17 — GEO satellite almanacs (health/status + rough position)
+            //   [x] MT17 — GEO satellite almanacs (health/status + rough position)
             //   [x] MT24 — Mixed fast corrections / long-term corrections
             //   [x] MT25 — Long-term satellite error corrections (orbit + clock)
             //   [ ] MT28 — Clock–Ephemeris covariance matrix (optional)
@@ -728,7 +728,7 @@ int sbas_l1_telemetry_decoder_gs::general_work(int noutput_items __attribute__((
             //   [x] MT0/2 — Fast corrections from an EGNOS test-mode signal
             //                (non-SoL use only; advertised OS performance does not apply)
             //   [ ] MT10 — Degradation parameters (σ²_flt, σ²_iono for PA ops)
-            //   [ ] MT12 — SBAS Network time / UTC offset (GPS-week + SOW)
+            //   [x] MT12 — SBAS Network time / UTC offset (GPS-week + SOW)
             //   [ ] MT27 — Service message / δUDRE regional factors (optional)
             //   [ ] MT62 — Internal test message (optional, not used by EGNOS)
             //   [x] MT63 — Null message (recognized and ignored)

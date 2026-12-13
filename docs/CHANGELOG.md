@@ -159,6 +159,16 @@ All notable changes to GNSS-SDR will be documented in this file.
   acquired. Retries made by the channel itself
   (`Acquisition_XX.repeat_satellite=true`) are not counted and keep their
   window.
+- Before the first fix, the receiver now learns the offset of its oscillator
+  from the satellites it already tracks. Once two of them, with their navigation
+  message synchronized, agree on it, it replaces
+  `GNSS-SDR.clock_frequency_offset_ppm` in the predicted Doppler, and their
+  spread plus 0.1 ppm replaces `GNSS-SDR.clock_frequency_max_error_ppm` in its
+  uncertainty. A receiver with a poor oscillator can declare a generous bound:
+  its Doppler window shrinks to a few bins as soon as two satellites are
+  tracked. This makes automatic the oscillator calibration proposed in C.
+  Fernández-Prades, J. Arribas and P. Closas, "Turning a Television into a GNSS
+  Receiver," ION GNSS+ 2013.
 
 ### Improvements in Efficiency:
 

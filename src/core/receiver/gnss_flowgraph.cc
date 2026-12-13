@@ -2624,6 +2624,8 @@ void GNSSFlowgraph::MaybeUpdateVisibility()
     std::lock_guard<std::mutex> lock(signal_list_mutex_);
     double receiver_time_s = 0.0;
     const Monitor_Pvt fix_status = channels_status_->get_current_status_pvt(&receiver_time_s);
+    // Before the first fix, the synchronized satellites tell the oscillator offset
+    satellite_visibility_->LearnClockOffset(pvt_ptr, fix_status, channels_status_->get_current_tracking_map(), receiver_time_s);
     if (satellite_visibility_->Tick(pvt_ptr, fix_status, receiver_time_s))
         {
             DLOG(INFO) << "Satellite visibility updated (visibility-aware search enabled)";

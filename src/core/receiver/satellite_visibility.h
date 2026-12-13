@@ -35,6 +35,7 @@
 class Agnss_Ref_Location;
 class Agnss_Ref_Time;
 class ConfigurationInterface;
+class Gnss_Synchro;
 class Monitor_Pvt;
 class PvtInterface;
 
@@ -111,6 +112,20 @@ public:
      */
     void SetAgnssReference(const Agnss_Ref_Location& location, double position_uncertainty_m,
         const Agnss_Ref_Time& time, double receiver_time_s);
+
+    /*!
+     * \brief Before the first fix, estimates the offset of the receiver
+     * oscillator from the channels in \a tracking whose navigation message is
+     * synchronized, which rules out false locks: the difference between their
+     * geometric and their measured Doppler is common to all of them. Once at
+     * least two satellites agree, it takes the place of
+     * GNSS-SDR.clock_frequency_offset_ppm in the predicted Doppler, and of
+     * GNSS-SDR.clock_frequency_max_error_ppm in its uncertainty. Runs at most
+     * once per second of sample time, and only if the Doppler is predicted
+     * before the fix. GLONASS is left out.
+     */
+    void LearnClockOffset(const std::shared_ptr<PvtInterface>& pvt_ptr, const Monitor_Pvt& fix_status,
+        const std::map<int, std::shared_ptr<Gnss_Synchro>>& tracking, double receiver_time_s);
 
     /*!
      * \brief Refresh visibility using telecommand, fix, then AGNSS reference priority.
@@ -216,6 +231,12 @@ private:
     bool agnss_ref_time_configured_;
     bool agnss_ref_location_from_server_{false};
     bool agnss_reference_changed_{false};
+
+    // Oscillator offset learned before the first fix (ppm, NaN until then),
+    // the spread of the satellites it comes from, and when it was last tried
+    double learned_clock_offset_ppm_{std::numeric_limits<double>::quiet_NaN()};
+    double learned_clock_spread_ppm_{0.0};
+    double last_clock_learning_s_{-1.0e9};
 
     // Epoch of the no-fix fallback at the given sample time
     gtime_t AgnssReferenceEpoch(double receiver_time_s) const;

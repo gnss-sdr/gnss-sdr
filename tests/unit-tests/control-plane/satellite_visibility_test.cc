@@ -20,6 +20,7 @@
 #include "geofunctions.h"
 #include "gnss_frequencies.h"
 #include "gnss_sdr_sample_counter.h"
+#include "gnss_synchro.h"
 #include "hybrid_observables_gs.h"
 #include "in_memory_configuration.h"
 #include "monitor_pvt.h"
@@ -732,6 +733,88 @@ TEST_F(SatelliteVisibilityTest, ReferencePositionUncertaintyWidensPreFixDopplerB
     configuration->set_property("GNSS-SDR.AGNSS_ref_location_uncertainty_m", "2000");
     SatelliteVisibility configured(configuration);
     EXPECT_NEAR(clock_hz + 2000.0 * hz_per_m, configured.PredictedDopplerUncertaintyHz(no_fix, "1C"), 1e-9);
+}
+
+
+namespace
+{
+std::shared_ptr<Gnss_Synchro> Tracked(char system, uint32_t prn, const char* signal, double doppler_hz, bool synchronized)
+{
+    auto synchro = std::make_shared<Gnss_Synchro>();
+    synchro->System = system;
+    synchro->Signal[0] = signal[0];
+    synchro->Signal[1] = signal[1];
+    synchro->PRN = prn;
+    synchro->Carrier_Doppler_hz = doppler_hz;
+    synchro->Flag_valid_symbol_output = true;
+    synchro->Flag_valid_word = synchronized;
+    return synchro;
+}
+}  // namespace
+
+
+TEST_F(SatelliteVisibilityTest, LearnsTheOscillatorOffsetBeforeTheFix)
+{
+    configuration->set_property("GNSS-SDR.doppler_prediction_before_fix", "true");
+    configuration->set_property("GNSS-SDR.clock_frequency_max_error_ppm", "5.0");
+    configuration->set_property("GNSS-SDR.receiver_max_velocity_m_s", "0");
+    SetConstellationData(100000);
+    Monitor_Pvt no_fix = fix;
+    no_fix.RX_time = -1.0;
+    const auto server_time = ServerTime(static_cast<int>(fix.week), fix.RX_time);
+    const Gnss_Satellite g1("GPS", 1);
+    const Gnss_Satellite g2("GPS", 2);
+    const Gnss_Satellite e1("Galileo", 1);
+
+    // Geometric Doppler: no offset known yet
+    SatelliteVisibility unaware(configuration);
+    unaware.SetAgnssReference(ServerLocation(0.0, 0.0), 0.0, server_time, 0.0);
+    unaware.Tick(pvt, no_fix, 0.0);
+    double g1_hz = 0.0;
+    double g2_hz = 0.0;
+    double e1_hz = 0.0;
+    ASSERT_TRUE(unaware.PredictedDopplerHz(pvt, no_fix, 10.0, g1, "1C", g1_hz));
+    ASSERT_TRUE(unaware.PredictedDopplerHz(pvt, no_fix, 10.0, g2, "1C", g2_hz));
+    ASSERT_TRUE(unaware.PredictedDopplerHz(pvt, no_fix, 10.0, e1, "1B", e1_hz));
+    EXPECT_DOUBLE_EQ(5.0e-6 * FREQ1, unaware.PredictedDopplerUncertaintyHz(no_fix, "1C"));
+
+    // An oscillator 3 ppm off: tracked satellites are 3 ppm below their geometric Doppler
+    const double offset_hz = 3.0e-6 * FREQ1;
+    double doppler = 0.0;
+    SatelliteVisibility one(configuration);
+    one.SetAgnssReference(ServerLocation(0.0, 0.0), 0.0, server_time, 0.0);
+    one.Tick(pvt, no_fix, 0.0);
+    // One synchronized satellite, and a channel without synchronization (maybe a false lock)
+    one.LearnClockOffset(pvt, no_fix, {{0, Tracked('G', 1, "1C", g1_hz - offset_hz, true)}, {2, Tracked('G', 2, "1C", g2_hz + 4000.0, false)}}, 10.0);
+    ASSERT_TRUE(one.PredictedDopplerHz(pvt, no_fix, 10.0, g2, "1C", doppler));
+    EXPECT_NEAR(g2_hz, doppler, 1e-6);
+    EXPECT_DOUBLE_EQ(5.0e-6 * FREQ1, one.PredictedDopplerUncertaintyHz(no_fix, "1C"));
+
+    // Two that agree, in two systems
+    SatelliteVisibility two(configuration);
+    two.SetAgnssReference(ServerLocation(0.0, 0.0), 0.0, server_time, 0.0);
+    two.Tick(pvt, no_fix, 0.0);
+    two.LearnClockOffset(pvt, no_fix, {{0, Tracked('G', 1, "1C", g1_hz - offset_hz, true)}, {1, Tracked('E', 1, "1B", e1_hz - offset_hz, true)}, {2, Tracked('G', 2, "1C", g2_hz + 4000.0, false)}}, 10.0);
+    ASSERT_TRUE(two.PredictedDopplerHz(pvt, no_fix, 10.0, g2, "1C", doppler));
+    EXPECT_NEAR(g2_hz - offset_hz, doppler, 1e-6);
+    EXPECT_NEAR(0.1e-6 * FREQ1, two.PredictedDopplerUncertaintyHz(no_fix, "1C"), 1e-6);
+    // Not again within the same second
+    two.LearnClockOffset(pvt, no_fix, {{0, Tracked('G', 1, "1C", g1_hz, true)}, {1, Tracked('E', 1, "1B", e1_hz, true)}}, 10.5);
+    ASSERT_TRUE(two.PredictedDopplerHz(pvt, no_fix, 10.0, g2, "1C", doppler));
+    EXPECT_NEAR(g2_hz - offset_hz, doppler, 1e-6);
+
+    // Two that disagree teach nothing
+    SatelliteVisibility disagree(configuration);
+    disagree.SetAgnssReference(ServerLocation(0.0, 0.0), 0.0, server_time, 0.0);
+    disagree.Tick(pvt, no_fix, 0.0);
+    disagree.LearnClockOffset(pvt, no_fix, {{0, Tracked('G', 1, "1C", g1_hz - offset_hz, true)}, {1, Tracked('E', 1, "1B", e1_hz + offset_hz, true)}}, 10.0);
+    ASSERT_TRUE(disagree.PredictedDopplerHz(pvt, no_fix, 10.0, g2, "1C", doppler));
+    EXPECT_NEAR(g2_hz, doppler, 1e-6);
+
+    // With a fix, the PVT clock drift is used instead
+    two.Tick(pvt, fix, 20.0);
+    two.LearnClockOffset(pvt, fix, {{0, Tracked('G', 1, "1C", g1_hz, true)}, {1, Tracked('E', 1, "1B", e1_hz, true)}}, 20.0);
+    EXPECT_DOUBLE_EQ(0.0, two.PredictedDopplerUncertaintyHz(fix, "1C"));
 }
 
 

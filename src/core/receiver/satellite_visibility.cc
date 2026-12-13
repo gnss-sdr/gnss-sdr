@@ -23,6 +23,7 @@
 #include "configuration_interface.h"
 #include "geofunctions.h"
 #include "gnss_frequencies.h"  // for SIGNAL_FREQ_MAP
+#include "gnss_synchro.h"
 #include "monitor_pvt.h"
 #include "pvt_interface.h"
 #include "qzss.h"
@@ -35,6 +36,7 @@
 #include <iomanip>
 #include <limits>
 #include <sstream>
+#include <vector>
 
 #if USE_GLOG_AND_GFLAGS
 #include <glog/logging.h>
@@ -59,6 +61,12 @@ constexpr double kMaxDopplerFixAgeS = 1.0;
 // over the 19100 km altitude of the lowest constellation (GLONASS) at zenith.
 // About 1.1 Hz of geometric Doppler per kilometer of position error in L1.
 constexpr double kMaxLineOfSightRotationRate = 4000.0 / 19.1e6;
+
+// Learning of the oscillator offset before the first fix: satellites that
+// must agree, largest spread among them, and margin added to that spread
+constexpr size_t kClockLearningMinSatellites = 2;
+constexpr double kClockLearningMaxSpreadPpm = 0.3;
+constexpr double kClockLearningMarginPpm = 0.1;
 
 // Integration step of the GLONASS ephemeris orbit model, as in RTKLIB's
 // geph2pos().
@@ -935,6 +943,65 @@ gtime_t SatelliteVisibility::AgnssReferenceEpoch(double receiver_time_s) const
 }
 
 
+void SatelliteVisibility::LearnClockOffset(const std::shared_ptr<PvtInterface>& pvt_ptr, const Monitor_Pvt& fix_status,
+    const std::map<int, std::shared_ptr<Gnss_Synchro>>& tracking, double receiver_time_s)
+{
+    const bool fix_valid = (std::isfinite(fix_status.RX_time) && fix_status.RX_time >= 0.0);
+    if (!enabled_ || !pvt_ptr || fix_valid || !doppler_prediction_before_fix_ || receiver_time_s < last_clock_learning_s_ + 1.0)
+        {
+            return;
+        }
+    last_clock_learning_s_ = receiver_time_s;
+    static const std::map<char, std::string> kSystemName = {{'G', "GPS"}, {'E', "Galileo"}, {'C', "Beidou"}, {'J', "QZSS"}};
+    const double offset_in_use_ppm = std::isfinite(learned_clock_offset_ppm_) ? learned_clock_offset_ppm_ : clock_frequency_offset_ppm_;
+    std::vector<double> offsets_ppm;
+    for (const auto& channel : tracking)
+        {
+            const Gnss_Synchro& synchro = *channel.second;
+            const auto system_it = kSystemName.find(synchro.System);
+            const std::string signal(synchro.Signal, 2);
+            const auto freq_it = SIGNAL_FREQ_MAP.find(signal);
+            if (!synchro.Flag_valid_word || system_it == kSystemName.cend() || freq_it == SIGNAL_FREQ_MAP.cend() || synchro.PRN == 0)
+                {
+                    continue;
+                }
+            double predicted_hz = 0.0;
+            if (!PredictedDopplerHz(pvt_ptr, fix_status, receiver_time_s, Gnss_Satellite(system_it->second, synchro.PRN), signal, predicted_hz))
+                {
+                    continue;
+                }
+            // The prediction subtracts the offset in use from the geometric Doppler
+            const double geometric_hz = predicted_hz + offset_in_use_ppm * 1.0e-6 * freq_it->second;
+            offsets_ppm.push_back((geometric_hz - synchro.Carrier_Doppler_hz) / freq_it->second * 1.0e6);
+        }
+    if (offsets_ppm.size() < kClockLearningMinSatellites)
+        {
+            return;
+        }
+    std::sort(offsets_ppm.begin(), offsets_ppm.end());
+    const size_t middle = offsets_ppm.size() / 2;
+    const double median_ppm = (offsets_ppm.size() % 2 != 0) ? offsets_ppm[middle] : 0.5 * (offsets_ppm[middle - 1] + offsets_ppm[middle]);
+    double spread_ppm = 0.0;
+    for (const double offset_ppm : offsets_ppm)
+        {
+            spread_ppm = std::max(spread_ppm, std::abs(offset_ppm - median_ppm));
+        }
+    if (spread_ppm > kClockLearningMaxSpreadPpm)
+        {
+            LOG(INFO) << "[visibility] oscillator offset not learned: " << offsets_ppm.size()
+                      << " synchronized satellites disagree by up to " << spread_ppm << " ppm";
+            return;
+        }
+    if (!std::isfinite(learned_clock_offset_ppm_) || std::abs(median_ppm - learned_clock_offset_ppm_) > kClockLearningMarginPpm / 2.0)
+        {
+            LOG(INFO) << "[visibility] oscillator offset learned from " << offsets_ppm.size() << " satellites: "
+                      << median_ppm << " ppm (spread " << spread_ppm << " ppm)";
+        }
+    learned_clock_offset_ppm_ = median_ppm;
+    learned_clock_spread_ppm_ = spread_ppm;
+}
+
+
 bool SatelliteVisibility::Tick(const std::shared_ptr<PvtInterface>& pvt_ptr, const Monitor_Pvt& fix_status,
     double receiver_time_s)
 {
@@ -1316,7 +1383,7 @@ bool SatelliteVisibility::PredictedDopplerHz(const std::shared_ptr<PvtInterface>
             lat_deg = agnss_ref_lat_deg_;
             lon_deg = agnss_ref_lon_deg_;
             gps_gtime = AgnssReferenceEpoch(receiver_time_s);
-            clock_drift_ppm = clock_frequency_offset_ppm_;
+            clock_drift_ppm = std::isfinite(learned_clock_offset_ppm_) ? learned_clock_offset_ppm_ : clock_frequency_offset_ppm_;
         }
 
     // Gnss_Ephemeris::predicted_doppler()/Gnss_Almanac::predicted_doppler()'s
@@ -1448,7 +1515,8 @@ double SatelliteVisibility::PredictedDopplerUncertaintyHz(const Monitor_Pvt& fix
             return 0.0;
         }
     const double carrier_freq_hz = freq_it->second;
-    const double clock_uncertainty_hz = clock_frequency_max_error_ppm_ * 1.0e-6 * carrier_freq_hz;
+    const double clock_error_ppm = std::isfinite(learned_clock_offset_ppm_) ? learned_clock_spread_ppm_ + kClockLearningMarginPpm : clock_frequency_max_error_ppm_;
+    const double clock_uncertainty_hz = clock_error_ppm * 1.0e-6 * carrier_freq_hz;
     const double velocity_uncertainty_hz = (receiver_max_velocity_m_s_ / SPEED_OF_LIGHT_M_S) * carrier_freq_hz;
     // Moving the receiver by dr turns the line of sight by at most dr / range,
     // changing the range rate by at most (satellite speed) * dr / range.

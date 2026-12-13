@@ -23,6 +23,10 @@
 #endif
 
 #include "control_thread.h"
+#include "beidou_dnav_almanac.h"
+#include "beidou_dnav_ephemeris.h"
+#include "beidou_dnav_iono.h"
+#include "beidou_dnav_utc_model.h"
 #include "concurrent_map.h"
 #include "configuration_interface.h"
 #include "deterministic_clock.h"
@@ -32,6 +36,7 @@
 #include "galileo_iono.h"
 #include "galileo_utc_model.h"
 #include "geofunctions.h"
+#include "glonass_gnav_almanac.h"
 #include "glonass_gnav_ephemeris.h"
 #include "glonass_gnav_utc_model.h"
 #include "gnss_flowgraph.h"
@@ -46,6 +51,7 @@
 #include "gps_iono.h"                                // for Gps_Iono
 #include "gps_utc_model.h"                           // for Gps_Utc_Model
 #include "pvt_interface.h"                           // for PvtInterface
+#include "qzss_utc_model.h"                          // for Qzss_Utc_Model
 #include "rtklib.h"                                  // for gtime_t
 #include "rtklib_rtkcmn.h"                           // for utc2gpst
 #include "satellite_visibility.h"                    // for compute_visible_satellites
@@ -62,6 +68,7 @@
 #include <exception>                                 // for exception
 #include <fstream>                                   // for ifstream
 #include <iostream>                                  // for operator<<
+#include <iterator>                                  // for distance
 #include <limits>                                    // for numeric_limits
 #include <map>                                       // for map
 #include <pthread.h>                                 // for pthread_cancel
@@ -614,6 +621,12 @@ bool ControlThread::read_assistance_from_XML()
     std::string glo_utc_xml_filename = configuration_->property("GNSS-SDR.SUPL_glo_utc_model_xml", glo_utc_default_xml_filename_);
     std::string gal_almanac_xml_filename = configuration_->property("GNSS-SDR.SUPL_gal_almanac_xml", gal_almanac_default_xml_filename_);
     std::string gps_almanac_xml_filename = configuration_->property("GNSS-SDR.SUPL_gps_almanac_xml", gps_almanac_default_xml_filename_);
+    const std::string glo_almanac_xml_filename = configuration_->property("GNSS-SDR.AGNSS_glo_almanac_xml", glo_almanac_default_xml_filename_);
+    const std::string eph_bds_xml_filename = configuration_->property("GNSS-SDR.AGNSS_bds_ephemeris_xml", eph_bds_default_xml_filename_);
+    const std::string bds_iono_xml_filename = configuration_->property("GNSS-SDR.AGNSS_bds_iono_xml", bds_iono_default_xml_filename_);
+    const std::string bds_utc_xml_filename = configuration_->property("GNSS-SDR.AGNSS_bds_utc_model_xml", bds_utc_default_xml_filename_);
+    const std::string bds_almanac_xml_filename = configuration_->property("GNSS-SDR.AGNSS_bds_almanac_xml", bds_almanac_default_xml_filename_);
+    const std::string qzss_utc_xml_filename = configuration_->property("GNSS-SDR.AGNSS_qzss_utc_model_xml", qzss_utc_default_xml_filename_);
 
     if (configuration_->property("GNSS-SDR.AGNSS_XML_enabled", false) == true)
         {
@@ -686,6 +699,15 @@ bool ControlThread::read_assistance_from_XML()
                             tmp_obj->from_startup_load = true;
                             flowgraph_->send_telemetry_msg(pmt::make_any(tmp_obj));
                         }
+                    ret = true;
+                }
+
+            if (((configuration_->property("Channels_J1.count", 0) > 0) || (configuration_->property("Channels_J5.count", 0) > 0)) &&
+                supl_client_ephemeris_.load_qzss_utc_xml(qzss_utc_xml_filename) == true)
+                {
+                    const std::shared_ptr<Qzss_Utc_Model> tmp_obj = std::make_shared<Qzss_Utc_Model>(supl_client_ephemeris_.qzss_utc);
+                    flowgraph_->send_telemetry_msg(pmt::make_any(tmp_obj));
+                    LOG(INFO) << "From XML file: read the QZSS UTC model";
                     ret = true;
                 }
         }
@@ -807,6 +829,59 @@ bool ControlThread::read_assistance_from_XML()
                     std::cout << "From XML file: Read GLONASS UTC model parameters.\n";
                     ret = true;
                 }
+
+            if (supl_client_ephemeris_.load_glo_gnav_almanac_xml(glo_almanac_xml_filename) == true)
+                {
+                    for (const auto &alm : supl_client_ephemeris_.glonass_gnav_almanac_map)
+                        {
+                            const std::shared_ptr<Glonass_Gnav_Almanac> tmp_obj = std::make_shared<Glonass_Gnav_Almanac>(alm.second);
+                            flowgraph_->send_telemetry_msg(pmt::make_any(tmp_obj));
+                        }
+                    LOG(INFO) << "From XML file: read " << supl_client_ephemeris_.glonass_gnav_almanac_map.size() << " GLONASS almanacs";
+                    ret = true;
+                }
+        }
+
+    if ((configuration_->property("Channels_B1.count", 0) > 0) || (configuration_->property("Channels_B3.count", 0) > 0))
+        {
+            if (supl_client_ephemeris_.load_bds_dnav_ephemeris_xml(eph_bds_xml_filename) == true)
+                {
+                    for (const auto &eph : supl_client_ephemeris_.bds_dnav_ephemeris_map)
+                        {
+                            const std::shared_ptr<Beidou_Dnav_Ephemeris> tmp_obj = std::make_shared<Beidou_Dnav_Ephemeris>(eph.second);
+                            flowgraph_->send_telemetry_msg(pmt::make_any(tmp_obj));
+                        }
+                    LOG(INFO) << "From XML file: read " << supl_client_ephemeris_.bds_dnav_ephemeris_map.size() << " BeiDou D1/D2 ephemerides";
+                    ret = true;
+                }
+
+            if (supl_client_ephemeris_.load_bds_dnav_utc_xml(bds_utc_xml_filename) == true)
+                {
+                    const std::shared_ptr<Beidou_Dnav_Utc_Model> tmp_obj = std::make_shared<Beidou_Dnav_Utc_Model>(supl_client_ephemeris_.bds_dnav_utc);
+                    flowgraph_->send_telemetry_msg(pmt::make_any(tmp_obj));
+                    LOG(INFO) << "From XML file: read the BeiDou UTC model";
+                    ret = true;
+                }
+
+            if (supl_client_ephemeris_.load_bds_dnav_iono_xml(bds_iono_xml_filename) == true)
+                {
+                    const std::shared_ptr<Beidou_Dnav_Iono> tmp_obj = std::make_shared<Beidou_Dnav_Iono>(supl_client_ephemeris_.bds_dnav_iono);
+                    flowgraph_->send_telemetry_msg(pmt::make_any(tmp_obj));
+                    LOG(INFO) << "From XML file: read the BeiDou ionospheric model";
+                    ret = true;
+                }
+
+            if (supl_client_ephemeris_.load_bds_dnav_almanac_xml(bds_almanac_xml_filename) == true)
+                {
+                    for (const auto &alm : supl_client_ephemeris_.bds_dnav_almanac_map)
+                        {
+                            const std::shared_ptr<Beidou_Dnav_Almanac> tmp_obj = std::make_shared<Beidou_Dnav_Almanac>(alm.second);
+                            tmp_obj->from_startup_load = true;
+                            flowgraph_->send_telemetry_msg(pmt::make_any(tmp_obj));
+                        }
+                    LOG(INFO) << "From XML file: read " << supl_client_ephemeris_.bds_dnav_almanac_map.size() << " BeiDou almanacs";
+                    ret = true;
+                }
         }
 
     if (ret == false)
@@ -868,16 +943,22 @@ void ControlThread::request_supl_lpp_assistance()
         {
             default_systems += "GLONASS ";
         }
+    if ((configuration_->property("Channels_B1.count", 0) > 0) || (configuration_->property("Channels_B3.count", 0) > 0))
+        {
+            default_systems += "BeiDou ";
+        }
+    if ((configuration_->property("Channels_J1.count", 0) > 0) || (configuration_->property("Channels_J5.count", 0) > 0))
+        {
+            default_systems += "QZSS ";
+        }
     std::string systems = configuration_->property("GNSS-SDR.SUPL_systems", default_systems);
     std::transform(systems.begin(), systems.end(), systems.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     client.use_gps = systems.find("gps") != std::string::npos;
     client.use_galileo = systems.find("galileo") != std::string::npos;
     client.use_glonass = systems.find("glonass") != std::string::npos;
-    if (systems.find("beidou") != std::string::npos || systems.find("qzss") != std::string::npos)
-        {
-            LOG(WARNING) << "SUPL: assistance data for BeiDou and QZSS is not available yet";
-        }
-    if (!client.use_gps && !client.use_galileo && !client.use_glonass)
+    client.use_beidou = systems.find("beidou") != std::string::npos;
+    client.use_qzss = systems.find("qzss") != std::string::npos;
+    if (!client.use_gps && !client.use_galileo && !client.use_glonass && !client.use_beidou && !client.use_qzss)
         {
             // Reference time and location come with any system
             client.use_gps = true;
@@ -916,10 +997,41 @@ void ControlThread::request_supl_lpp_assistance()
             const std::shared_ptr<Glonass_Gnav_Ephemeris> tmp_obj = std::make_shared<Glonass_Gnav_Ephemeris>(eph.second);
             flowgraph_->send_telemetry_msg(pmt::make_any(tmp_obj));
         }
+    for (const auto &eph : client.bds_dnav_ephemeris_map)
+        {
+            const std::shared_ptr<Beidou_Dnav_Ephemeris> tmp_obj = std::make_shared<Beidou_Dnav_Ephemeris>(eph.second);
+            flowgraph_->send_telemetry_msg(pmt::make_any(tmp_obj));
+        }
     for (const auto &alm : client.gps_almanac_map)
         {
             const std::shared_ptr<Gps_Almanac> tmp_obj = std::make_shared<Gps_Almanac>(alm.second);
             tmp_obj->from_startup_load = true;
+            flowgraph_->send_telemetry_msg(pmt::make_any(tmp_obj));
+        }
+    for (const auto &alm : client.glonass_gnav_almanac_map)
+        {
+            const std::shared_ptr<Glonass_Gnav_Almanac> tmp_obj = std::make_shared<Glonass_Gnav_Almanac>(alm.second);
+            flowgraph_->send_telemetry_msg(pmt::make_any(tmp_obj));
+        }
+    for (const auto &alm : client.bds_dnav_almanac_map)
+        {
+            const std::shared_ptr<Beidou_Dnav_Almanac> tmp_obj = std::make_shared<Beidou_Dnav_Almanac>(alm.second);
+            tmp_obj->from_startup_load = true;
+            flowgraph_->send_telemetry_msg(pmt::make_any(tmp_obj));
+        }
+    if (client.bds_dnav_iono.valid)
+        {
+            const std::shared_ptr<Beidou_Dnav_Iono> tmp_obj = std::make_shared<Beidou_Dnav_Iono>(client.bds_dnav_iono);
+            flowgraph_->send_telemetry_msg(pmt::make_any(tmp_obj));
+        }
+    if (client.bds_dnav_utc.valid)
+        {
+            const std::shared_ptr<Beidou_Dnav_Utc_Model> tmp_obj = std::make_shared<Beidou_Dnav_Utc_Model>(client.bds_dnav_utc);
+            flowgraph_->send_telemetry_msg(pmt::make_any(tmp_obj));
+        }
+    if (client.qzss_utc.valid)
+        {
+            const std::shared_ptr<Qzss_Utc_Model> tmp_obj = std::make_shared<Qzss_Utc_Model>(client.qzss_utc);
             flowgraph_->send_telemetry_msg(pmt::make_any(tmp_obj));
         }
     if (client.gps_iono.valid)
@@ -959,11 +1071,17 @@ void ControlThread::request_supl_lpp_assistance()
             const std::shared_ptr<Agnss_Ref_Time> tmp_obj = std::make_shared<Agnss_Ref_Time>(agnss_ref_time_);
             flowgraph_->send_telemetry_msg(pmt::make_any(tmp_obj));
         }
-    LOG(INFO) << "SUPL: received " << client.gps_ephemeris_map.size() << " GPS, "
+    // QZSS satellites share the map of GPS, from PRN 193
+    const auto qzss_ephemerides = static_cast<size_t>(std::distance(client.gps_ephemeris_map.lower_bound(MINPRNQZS), client.gps_ephemeris_map.end()));
+    LOG(INFO) << "SUPL: received " << client.gps_ephemeris_map.size() - qzss_ephemerides << " GPS, "
+              << qzss_ephemerides << " QZSS, "
               << client.gal_ephemeris_map.size() << " Galileo I/NAV, "
-              << client.gal_fnav_ephemeris_map.size() << " Galileo F/NAV and "
-              << client.glonass_gnav_ephemeris_map.size() << " GLONASS ephemerides, "
-              << client.gps_almanac_map.size() << " GPS almanacs"
+              << client.gal_fnav_ephemeris_map.size() << " Galileo F/NAV, "
+              << client.glonass_gnav_ephemeris_map.size() << " GLONASS and "
+              << client.bds_dnav_ephemeris_map.size() << " BeiDou ephemerides, "
+              << client.gps_almanac_map.size() << " GPS, "
+              << client.glonass_gnav_almanac_map.size() << " GLONASS and "
+              << client.bds_dnav_almanac_map.size() << " BeiDou almanacs"
               << (client.gps_time.valid ? ", reference time" : "")
               << (client.gps_ref_loc.valid ? ", reference location" : "");
 
@@ -1002,6 +1120,30 @@ void ControlThread::request_supl_lpp_assistance()
     if (!client.gps_almanac_map.empty())
         {
             saved = client.save_gps_almanac_xml(configuration_->property("GNSS-SDR.SUPL_gps_almanac_xml", gps_almanac_default_xml_filename_), client.gps_almanac_map) && saved;
+        }
+    if (!client.glonass_gnav_almanac_map.empty())
+        {
+            saved = client.save_glo_gnav_almanac_xml(configuration_->property("GNSS-SDR.AGNSS_glo_almanac_xml", glo_almanac_default_xml_filename_), client.glonass_gnav_almanac_map) && saved;
+        }
+    if (!client.bds_dnav_ephemeris_map.empty())
+        {
+            saved = client.save_bds_dnav_ephemeris_map_xml(configuration_->property("GNSS-SDR.AGNSS_bds_ephemeris_xml", eph_bds_default_xml_filename_), client.bds_dnav_ephemeris_map) && saved;
+        }
+    if (!client.bds_dnav_almanac_map.empty())
+        {
+            saved = client.save_bds_dnav_almanac_xml(configuration_->property("GNSS-SDR.AGNSS_bds_almanac_xml", bds_almanac_default_xml_filename_), client.bds_dnav_almanac_map) && saved;
+        }
+    if (client.bds_dnav_iono.valid)
+        {
+            saved = client.save_bds_dnav_iono_xml(configuration_->property("GNSS-SDR.AGNSS_bds_iono_xml", bds_iono_default_xml_filename_), client.bds_dnav_iono) && saved;
+        }
+    if (client.bds_dnav_utc.valid)
+        {
+            saved = client.save_bds_dnav_utc_xml(configuration_->property("GNSS-SDR.AGNSS_bds_utc_model_xml", bds_utc_default_xml_filename_), client.bds_dnav_utc) && saved;
+        }
+    if (client.qzss_utc.valid)
+        {
+            saved = client.save_qzss_utc_xml(configuration_->property("GNSS-SDR.AGNSS_qzss_utc_model_xml", qzss_utc_default_xml_filename_), client.qzss_utc) && saved;
         }
     if (client.gps_iono.valid)
         {

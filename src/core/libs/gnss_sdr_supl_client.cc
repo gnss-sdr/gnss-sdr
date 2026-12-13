@@ -49,11 +49,77 @@ constexpr uint32_t GPS_LNAV_MIN_PRN = 1U;
 constexpr uint32_t GPS_LNAV_MAX_PRN = 32U;
 constexpr uint32_t QZSS_LNAV_MIN_PRN = 193U;
 constexpr uint32_t QZSS_LNAV_MAX_PRN = 206U;
+
+
+template <typename T>
+bool load_xml_object(const std::string& file_name, const char* tag, const char* what, T* object)
+{
+    std::ifstream ifs;
+    try
+        {
+            ifs.open(file_name.c_str(), std::ifstream::binary | std::ifstream::in);
+            boost::archive::xml_iarchive xml(ifs);
+            T loaded;
+            xml >> boost::serialization::make_nvp(tag, loaded);
+            *object = loaded;
+            LOG(INFO) << "Loaded " << what;
+        }
+    catch (const std::exception& e)
+        {
+            LOG(WARNING) << e.what() << "File: " << file_name;
+            return false;
+        }
+    return true;
+}
+
+
+template <typename T>
+bool save_xml_object(const std::string& file_name, const char* tag, const char* what, const T& object)
+{
+    std::ofstream ofs;
+    try
+        {
+            ofs.open(file_name.c_str(), std::ofstream::trunc | std::ofstream::out);
+            boost::archive::xml_oarchive xml(ofs);
+            xml << boost::serialization::make_nvp(tag, object);
+            LOG(INFO) << "Saved " << what;
+        }
+    catch (const std::exception& e)
+        {
+            LOG(WARNING) << e.what();
+            return false;
+        }
+    return true;
+}
+
+
+#if USE_SUPL_LPP
+// One session: connect, ask, map the answer
+Supl_Lpp_Session::Result run_lpp_session(const std::string& server, int port, int timeout_ms, const Supl_Lpp_Cell& cell,
+    const Lpp_Agnss_Request& wanted, Lpp_Agnss_Data* data, std::string* reason)
+{
+    Supl_Lpp_Tls_Stream stream;
+    if (!stream.open(server, port, timeout_ms))
+        {
+            *reason = stream.last_error();
+            return Supl_Lpp_Session::SESSION_TRANSPORT_ERROR;
+        }
+    Supl_Lpp_Session session(&stream);
+    Supl_Lpp_Session::Result result = session.run(cell, wanted);
+    stream.close();
+    *reason = session.last_error();
+    if (result == Supl_Lpp_Session::SESSION_OK && !lpp_agnss_map(session.assistance(), data, reason))
+        {
+            result = Supl_Lpp_Session::SESSION_DECODE_ERROR;
+        }
+    return result;
+}
+#endif
 }  // namespace
 
 #if USE_SUPL_LPP
 Gnss_Sdr_Supl_Client::Gnss_Sdr_Supl_Client()
-    : server_port(0), request(0), use_gps(true), use_galileo(false), use_glonass(false), timeout_ms(10000), mcc(0), mns(0), lac(0), ci(0)
+    : server_port(0), request(0), use_gps(true), use_galileo(false), use_glonass(false), use_beidou(false), use_qzss(false), timeout_ms(10000), mcc(0), mns(0), lac(0), ci(0)
 {
 }
 #else
@@ -112,6 +178,8 @@ int Gnss_Sdr_Supl_Client::get_assistance(int i_mcc, int i_mns, int i_lac, int i_
     wanted.gps = use_gps;
     wanted.galileo = use_galileo;
     wanted.glonass = use_glonass;
+    wanted.beidou = use_beidou;
+    wanted.qzss = use_qzss;
     wanted.navigation_model = request == 1 || request == 3;
     wanted.almanac = request == 0 || request == 3;
 
@@ -123,21 +191,9 @@ int Gnss_Sdr_Supl_Client::get_assistance(int i_mcc, int i_mns, int i_lac, int i_
 
     for (int attempt = 0; attempt < 2; attempt++)
         {
-            Supl_Lpp_Tls_Stream stream;
-            if (!stream.open(server_name, server_port, timeout_ms))
-                {
-                    LOG(WARNING) << "SUPL: " << stream.last_error();
-                    return 1;
-                }
-            Supl_Lpp_Session session(&stream);
-            Supl_Lpp_Session::Result result = session.run(cell, wanted);
-            stream.close();
-            std::string reason = session.last_error();
+            std::string reason;
             Lpp_Agnss_Data data;
-            if (result == Supl_Lpp_Session::SESSION_OK && !lpp_agnss_map(session.assistance(), &data, &reason))
-                {
-                    result = Supl_Lpp_Session::SESSION_DECODE_ERROR;
-                }
+            const Supl_Lpp_Session::Result result = run_lpp_session(server_name, server_port, timeout_ms, cell, wanted, &data, &reason);
             if (result == Supl_Lpp_Session::SESSION_OK)
                 {
                     for (const auto& note : data.notes)
@@ -160,9 +216,21 @@ int Gnss_Sdr_Supl_Client::get_assistance(int i_mcc, int i_mns, int i_lac, int i_
                         {
                             glonass_gnav_ephemeris_map[eph.first] = eph.second;
                         }
+                    for (const auto& eph : data.bds_ephemeris)
+                        {
+                            bds_dnav_ephemeris_map[eph.first] = eph.second;
+                        }
                     for (const auto& alm : data.gps_almanac)
                         {
                             gps_almanac_map[alm.first] = alm.second;
+                        }
+                    for (const auto& alm : data.glo_almanac)
+                        {
+                            glonass_gnav_almanac_map[alm.first] = alm.second;
+                        }
+                    for (const auto& alm : data.bds_almanac)
+                        {
+                            bds_dnav_almanac_map[alm.first] = alm.second;
                         }
                     if (data.gps_iono.valid)
                         {
@@ -184,6 +252,18 @@ int Gnss_Sdr_Supl_Client::get_assistance(int i_mcc, int i_mns, int i_lac, int i_
                         {
                             glo_gnav_utc = data.glo_utc;
                         }
+                    if (data.bds_utc.valid)
+                        {
+                            bds_dnav_utc = data.bds_utc;
+                        }
+                    if (data.qzss_utc.valid)
+                        {
+                            qzss_utc = data.qzss_utc;
+                        }
+                    if (data.bds_iono.valid)
+                        {
+                            bds_dnav_iono = data.bds_iono;
+                        }
                     if (data.ref_time.valid)
                         {
                             gps_time = data.ref_time;
@@ -191,6 +271,23 @@ int Gnss_Sdr_Supl_Client::get_assistance(int i_mcc, int i_mns, int i_lac, int i_
                     if (data.ref_location.valid)
                         {
                             gps_ref_loc = data.ref_location;
+                        }
+                    if (use_beidou && !data.bds_iono.valid)
+                        {
+                            // A Klobuchar request carries one data ID: the model of BeiDou takes a session of its own
+                            Lpp_Agnss_Request iono_request = wanted;
+                            iono_request.beidou_ionosphere_only = true;
+                            Lpp_Agnss_Data iono_data;
+                            reason.clear();
+                            if (run_lpp_session(server_name, server_port, timeout_ms, cell, iono_request, &iono_data, &reason) == Supl_Lpp_Session::SESSION_OK &&
+                                iono_data.bds_iono.valid)
+                                {
+                                    bds_dnav_iono = iono_data.bds_iono;
+                                }
+                            else
+                                {
+                                    LOG(INFO) << "SUPL: no ionospheric model for BeiDou" << (reason.empty() ? "" : ": ") << reason;
+                                }
                         }
                     return 0;
                 }
@@ -896,6 +993,8 @@ bool Gnss_Sdr_Supl_Client::load_iono_xml(const std::string& file_name)
             ifs.open(file_name.c_str(), std::ifstream::binary | std::ifstream::in);
             boost::archive::xml_iarchive xml(ifs);
             xml >> boost::serialization::make_nvp("GNSS-SDR_iono_model", this->gps_iono);
+            // The valid flag is not stored in the file
+            this->gps_iono.valid = true;
             LOG(INFO) << "Loaded IONO model data";
         }
     catch (std::exception& e)
@@ -1168,6 +1267,84 @@ bool Gnss_Sdr_Supl_Client::save_glo_utc_xml(const std::string& file_name, Glonas
             return false;
         }
     return true;
+}
+
+
+bool Gnss_Sdr_Supl_Client::load_bds_dnav_ephemeris_xml(const std::string& file_name)
+{
+    return load_xml_object(file_name, "GNSS-SDR_bds_dnav_ephemeris_map", "BeiDou D1/D2 ephemeris map data", &bds_dnav_ephemeris_map);
+}
+
+
+bool Gnss_Sdr_Supl_Client::save_bds_dnav_ephemeris_map_xml(const std::string& file_name, const std::map<int, Beidou_Dnav_Ephemeris>& eph_map)
+{
+    return save_xml_object(file_name, "GNSS-SDR_bds_dnav_ephemeris_map", "BeiDou D1/D2 ephemeris map data", eph_map);
+}
+
+
+bool Gnss_Sdr_Supl_Client::load_bds_dnav_iono_xml(const std::string& file_name)
+{
+    if (!load_xml_object(file_name, "GNSS-SDR_bds_dnav_iono_model", "BeiDou D1/D2 ionospheric model data", &bds_dnav_iono))
+        {
+            return false;
+        }
+    // The valid flag is not stored in the file
+    bds_dnav_iono.valid = true;
+    return true;
+}
+
+
+bool Gnss_Sdr_Supl_Client::save_bds_dnav_iono_xml(const std::string& file_name, const Beidou_Dnav_Iono& iono)
+{
+    return save_xml_object(file_name, "GNSS-SDR_bds_dnav_iono_model", "BeiDou D1/D2 ionospheric model data", iono);
+}
+
+
+bool Gnss_Sdr_Supl_Client::load_bds_dnav_utc_xml(const std::string& file_name)
+{
+    return load_xml_object(file_name, "GNSS-SDR_bds_dnav_utc_model", "BeiDou D1/D2 UTC model data", &bds_dnav_utc);
+}
+
+
+bool Gnss_Sdr_Supl_Client::save_bds_dnav_utc_xml(const std::string& file_name, const Beidou_Dnav_Utc_Model& utc)
+{
+    return save_xml_object(file_name, "GNSS-SDR_bds_dnav_utc_model", "BeiDou D1/D2 UTC model data", utc);
+}
+
+
+bool Gnss_Sdr_Supl_Client::load_bds_dnav_almanac_xml(const std::string& file_name)
+{
+    return load_xml_object(file_name, "GNSS-SDR_bds_dnav_almanac_map", "BeiDou D1/D2 almanac map data", &bds_dnav_almanac_map);
+}
+
+
+bool Gnss_Sdr_Supl_Client::save_bds_dnav_almanac_xml(const std::string& file_name, const std::map<int, Beidou_Dnav_Almanac>& almanac_map)
+{
+    return save_xml_object(file_name, "GNSS-SDR_bds_dnav_almanac_map", "BeiDou D1/D2 almanac map data", almanac_map);
+}
+
+
+bool Gnss_Sdr_Supl_Client::load_glo_gnav_almanac_xml(const std::string& file_name)
+{
+    return load_xml_object(file_name, "GNSS-SDR_gnav_almanac_map", "GLONASS GNAV almanac map data", &glonass_gnav_almanac_map);
+}
+
+
+bool Gnss_Sdr_Supl_Client::save_glo_gnav_almanac_xml(const std::string& file_name, const std::map<int, Glonass_Gnav_Almanac>& almanac_map)
+{
+    return save_xml_object(file_name, "GNSS-SDR_gnav_almanac_map", "GLONASS GNAV almanac map data", almanac_map);
+}
+
+
+bool Gnss_Sdr_Supl_Client::load_qzss_utc_xml(const std::string& file_name)
+{
+    return load_xml_object(file_name, "GNSS-SDR_qzss_utc_model", "QZSS UTC model data", &qzss_utc);
+}
+
+
+bool Gnss_Sdr_Supl_Client::save_qzss_utc_xml(const std::string& file_name, const Qzss_Utc_Model& utc)
+{
+    return save_xml_object(file_name, "GNSS-SDR_qzss_utc_model", "QZSS UTC model data", utc);
 }
 
 

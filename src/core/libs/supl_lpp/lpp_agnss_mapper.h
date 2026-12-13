@@ -19,15 +19,21 @@
 
 #include "agnss_ref_location.h"
 #include "agnss_ref_time.h"
+#include "beidou_dnav_almanac.h"
+#include "beidou_dnav_ephemeris.h"
+#include "beidou_dnav_iono.h"
+#include "beidou_dnav_utc_model.h"
 #include "galileo_ephemeris.h"
 #include "galileo_iono.h"
 #include "galileo_utc_model.h"
+#include "glonass_gnav_almanac.h"
 #include "glonass_gnav_ephemeris.h"
 #include "glonass_gnav_utc_model.h"
 #include "gps_almanac.h"
 #include "gps_ephemeris.h"
 #include "gps_iono.h"
 #include "gps_utc_model.h"
+#include "qzss_utc_model.h"
 #include <cstdint>
 #include <map>
 #include <string>
@@ -44,16 +50,22 @@
  */
 struct Lpp_Agnss_Data
 {
-    std::map<int, Gps_Ephemeris> gps_ephemeris;
+    std::map<int, Gps_Ephemeris> gps_ephemeris;  //!< QZSS satellites too, PRN 193 and up
     std::map<int, Galileo_Ephemeris> gal_inav_ephemeris;
     std::map<int, Galileo_Ephemeris> gal_fnav_ephemeris;
     std::map<int, Glonass_Gnav_Ephemeris> glo_ephemeris;
+    std::map<int, Beidou_Dnav_Ephemeris> bds_ephemeris;
     std::map<int, Gps_Almanac> gps_almanac;
+    std::map<int, Glonass_Gnav_Almanac> glo_almanac;
+    std::map<int, Beidou_Dnav_Almanac> bds_almanac;
     Gps_Iono gps_iono;
     Galileo_Iono gal_iono;
+    Beidou_Dnav_Iono bds_iono;
     Gps_Utc_Model gps_utc;
     Galileo_Utc_Model gal_utc;
     Glonass_Gnav_Utc_Model glo_utc;
+    Beidou_Dnav_Utc_Model bds_utc;
+    Qzss_Utc_Model qzss_utc;
     Agnss_Ref_Time ref_time;
     Agnss_Ref_Location ref_location;
     std::vector<std::string> notes;  //!< What was left out, and why

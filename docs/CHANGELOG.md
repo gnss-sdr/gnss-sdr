@@ -279,6 +279,18 @@ All notable changes to GNSS-SDR will be documented in this file.
   channels. It requires SoapySDR v0.8.1 or newer and the `-DENABLE_SOAPYSDR=ON`
   building flag. A sample configuration file is provided at
   `conf/RealTime_input/gnss-sdr_GPS_L1_SoapySDR.conf`.
+- Added an assisted GNSS client based on SUPL 2.0 with LPP, which takes the
+  place of the SUPL 1.0 with RRLP one. It retrieves ephemerides and ionospheric
+  and UTC models for GPS, Galileo, GLONASS, BeiDou and QZSS, and almanacs for
+  GPS, GLONASS and BeiDou. It is enabled with `GNSS-SDR.SUPL_enabled=true` in
+  the configuration file. The server is set with `GNSS-SDR.SUPL_server` and
+  `GNSS-SDR.SUPL_port`, and the systems with `GNSS-SDR.SUPL_systems` (by
+  default, those with configured channels). The former client, which only
+  delivers GPS data, can still be built with the `-DENABLE_SUPL_LPP=OFF`
+  building flag.
+- The assistance data read from XML files (`GNSS-SDR.AGNSS_XML_enabled=true`)
+  now includes BeiDou B1I and B3I ephemerides, ionospheric and UTC models and
+  almanacs, GLONASS almanacs and the QZSS UTC model.
 
 ### Improvements in Maintainability:
 

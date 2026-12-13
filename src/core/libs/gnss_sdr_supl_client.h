@@ -28,10 +28,15 @@ extern "C"
 #endif
 #include "agnss_ref_location.h"
 #include "agnss_ref_time.h"
+#include "beidou_dnav_almanac.h"
+#include "beidou_dnav_ephemeris.h"
+#include "beidou_dnav_iono.h"
+#include "beidou_dnav_utc_model.h"
 #include "galileo_almanac.h"
 #include "galileo_ephemeris.h"
 #include "galileo_iono.h"
 #include "galileo_utc_model.h"
+#include "glonass_gnav_almanac.h"
 #include "glonass_gnav_ephemeris.h"
 #include "glonass_gnav_utc_model.h"
 #include "gps_acq_assist.h"
@@ -41,6 +46,7 @@ extern "C"
 #include "gps_ephemeris.h"
 #include "gps_iono.h"
 #include "gps_utc_model.h"
+#include "qzss_utc_model.h"
 #include <cstdint>
 #include <fstream>
 #include <map>
@@ -70,6 +76,8 @@ public:
     bool use_gps;
     bool use_galileo;
     bool use_glonass;
+    bool use_beidou;
+    bool use_qzss;
     int timeout_ms;
     // Galileo F/NAV ephemeris; gal_ephemeris_map holds the I/NAV ones
     std::map<int, Galileo_Ephemeris> gal_fnav_ephemeris_map;
@@ -79,14 +87,18 @@ public:
     std::map<int, Galileo_Ephemeris> gal_ephemeris_map;
     std::map<int, Gps_CNAV_Ephemeris> gps_cnav_ephemeris_map;
     std::map<int, Glonass_Gnav_Ephemeris> glonass_gnav_ephemeris_map;
+    std::map<int, Beidou_Dnav_Ephemeris> bds_dnav_ephemeris_map;
 
     // almanac map
     std::map<int, Gps_Almanac> gps_almanac_map;
     std::map<int, Galileo_Almanac> gal_almanac_map;
+    std::map<int, Glonass_Gnav_Almanac> glonass_gnav_almanac_map;
+    std::map<int, Beidou_Dnav_Almanac> bds_dnav_almanac_map;
 
     // ionospheric model
     Gps_Iono gps_iono;
     Galileo_Iono gal_iono;
+    Beidou_Dnav_Iono bds_dnav_iono;
     // reference time
     Agnss_Ref_Time gps_time;
     // UTC model
@@ -94,6 +106,8 @@ public:
     Galileo_Utc_Model gal_utc;
     Gps_CNAV_Utc_Model gps_cnav_utc;
     Glonass_Gnav_Utc_Model glo_gnav_utc;
+    Beidou_Dnav_Utc_Model bds_dnav_utc;
+    Qzss_Utc_Model qzss_utc;
     // reference location
     Agnss_Ref_Location gps_ref_loc;
     // Acquisition Assistance map
@@ -262,6 +276,23 @@ public:
      */
     bool save_ref_location_xml(const std::string& file_name,
         Agnss_Ref_Location& ref_location);
+
+    /*!
+     * \brief Read and write XML files with BeiDou D1/D2 ephemeris, ionospheric
+     * model, UTC model and almanac, the GLONASS almanac and the QZSS UTC model
+     */
+    bool load_bds_dnav_ephemeris_xml(const std::string& file_name);
+    bool save_bds_dnav_ephemeris_map_xml(const std::string& file_name, const std::map<int, Beidou_Dnav_Ephemeris>& eph_map);
+    bool load_bds_dnav_iono_xml(const std::string& file_name);
+    bool save_bds_dnav_iono_xml(const std::string& file_name, const Beidou_Dnav_Iono& iono);
+    bool load_bds_dnav_utc_xml(const std::string& file_name);
+    bool save_bds_dnav_utc_xml(const std::string& file_name, const Beidou_Dnav_Utc_Model& utc);
+    bool load_bds_dnav_almanac_xml(const std::string& file_name);
+    bool save_bds_dnav_almanac_xml(const std::string& file_name, const std::map<int, Beidou_Dnav_Almanac>& almanac_map);
+    bool load_glo_gnav_almanac_xml(const std::string& file_name);
+    bool save_glo_gnav_almanac_xml(const std::string& file_name, const std::map<int, Glonass_Gnav_Almanac>& almanac_map);
+    bool load_qzss_utc_xml(const std::string& file_name);
+    bool save_qzss_utc_xml(const std::string& file_name, const Qzss_Utc_Model& utc);
 
 #if !USE_SUPL_LPP
     /*

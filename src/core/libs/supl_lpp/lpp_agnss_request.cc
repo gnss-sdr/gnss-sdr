@@ -85,9 +85,21 @@ std::vector<System_Support> systems_of(const Lpp_Agnss_Request& request)
         }
     if (request.glonass)
         {
-            // G1, G2; Model-4; UTC Model-3; channel numbers
-            const System_Support glonass = {GNSS_ID__gnss_id_glonass, 0xC0, 0x10, 0x20, 0, true};
+            // G1, G2; Model-4; UTC Model-3; almanac Model-5; channel numbers
+            const System_Support glonass = {GNSS_ID__gnss_id_glonass, 0xC0, 0x10, 0x20, request.almanac ? 0x08U : 0U, true};
             systems.push_back(glonass);
+        }
+    if (request.beidou)
+        {
+            // B1I, B3I; Model-6; UTC Model-5; almanac Model-7
+            const System_Support beidou = {GNSS_ID__gnss_id_bds, 0x90, 0x04, 0x08, request.almanac ? 0x02U : 0U, false};
+            systems.push_back(beidou);
+        }
+    if (request.qzss)
+        {
+            // L1 C/A, L5; NAV models; UTC Model-1
+            const System_Support qzss = {GNSS_ID__gnss_id_qzss, 0x90, 0x40, 0x80, 0, false};
+            systems.push_back(qzss);
         }
     return systems;
 }
@@ -141,11 +153,11 @@ void add_system_request(GNSS_GenericAssistDataReq_t* list, const System_Support&
     auto* element = znew<GNSS_GenericAssistDataReqElement_t>();
     add_to_list(&list->list, element);
     element->gnss_ID.gnss_id = system.gnss_id;
-    if (system.gnss_id != GNSS_ID__gnss_id_gps)
+    if (system.gnss_id == GNSS_ID__gnss_id_galileo || system.gnss_id == GNSS_ID__gnss_id_glonass)
         {
             add_time_model_request(element, TO_ID_GPS);
         }
-    else if (request.galileo)
+    else if (system.gnss_id == GNSS_ID__gnss_id_gps && request.galileo)
         {
             add_time_model_request(element, TO_ID_GALILEO);
         }
@@ -155,7 +167,7 @@ void add_system_request(GNSS_GenericAssistDataReq_t* list, const System_Support&
             element->gnss_NavigationModelReq = nav;
             nav->present = GNSS_NavigationModelReq_PR_reqNavList;
             set_bits(&nav->choice.reqNavList.svReqList, ~0ULL, 64);
-            if (system.gnss_id == GNSS_ID__gnss_id_gps)
+            if (system.gnss_id == GNSS_ID__gnss_id_gps || system.gnss_id == GNSS_ID__gnss_id_qzss)
                 {
                     nav->choice.reqNavList.addNavparamReq = znew<BOOLEAN_t>();
                     *nav->choice.reqNavList.addNavparamReq = 1;
@@ -256,6 +268,17 @@ std::vector<uint8_t> make_request_assistance_data(const Lpp_Agnss_Request& reque
 
     auto* common = znew<GNSS_CommonAssistDataReq_t>();
     agnss->gnss_CommonAssistDataReq = common;
+    if (request.beidou_ionosphere_only)
+        {
+            // A Klobuchar request carries one data ID: '01' is BeiDou
+            common->gnss_IonosphericModelReq = znew<GNSS_IonosphericModelReq_t>();
+            common->gnss_IonosphericModelReq->klobucharModelReq = new_bits(1, 2);
+            agnss->gnss_GenericAssistDataReq = znew<GNSS_GenericAssistDataReq_t>();
+            auto* element = znew<GNSS_GenericAssistDataReqElement_t>();
+            add_to_list(&agnss->gnss_GenericAssistDataReq->list, element);
+            element->gnss_ID.gnss_id = GNSS_ID__gnss_id_bds;
+            return encode_lpp(msg.get());
+        }
     // GPS time preferred, then Galileo System Time
     common->gnss_ReferenceTimeReq = znew<GNSS_ReferenceTimeReq_t>();
     const int64_t time_preference[2] = {GNSS_ID__gnss_id_gps, GNSS_ID__gnss_id_galileo};

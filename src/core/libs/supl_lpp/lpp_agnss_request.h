@@ -38,8 +38,11 @@ struct Lpp_Agnss_Request
     bool gps = true;
     bool galileo = false;
     bool glonass = false;
+    bool beidou = false;
+    bool qzss = false;
     bool navigation_model = true;
-    bool almanac = true;  //!< GPS only
+    bool almanac = true;                  //!< GPS, GLONASS and BeiDou
+    bool beidou_ionosphere_only = false;  //!< Ask only for the Klobuchar model of BeiDou
 };
 
 

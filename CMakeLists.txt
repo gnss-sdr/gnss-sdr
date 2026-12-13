@@ -146,7 +146,7 @@ option(Boost_USE_STATIC_LIBS "Use Boost static libs" OFF)
 
 option(ENABLE_GNUTLS "Forces linking against GnuTLS" OFF)
 
-option(ENABLE_SUPL_LPP "Use SUPL 2.0 with LPP instead of SUPL 1.0 with RRLP for assisted GNSS" OFF)
+option(ENABLE_SUPL_LPP "Use SUPL 2.0 with LPP instead of SUPL 1.0 with RRLP for assisted GNSS" ON)
 
 if(ENABLE_PACKAGING)
     set(ENABLE_ARMA_NO_DEBUG ON)

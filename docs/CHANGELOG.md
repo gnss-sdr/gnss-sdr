@@ -501,6 +501,9 @@ All notable changes to GNSS-SDR will be documented in this file.
 - The log file now tells which tracked satellites are left out of the PVT
   solution and why (no usable ephemeris, HAS do-not-use flag, elevation mask,
   health, RAIM, and others), each time that set changes.
+- The log file now records the Doppler, code phase and test statistic (with its
+  threshold) of each successful acquisition, and the receiver clock drift of
+  each position fix shown.
 
 See the definitions of concepts and metrics at
 https://gnss-sdr.org/design-forces/

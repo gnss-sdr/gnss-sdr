@@ -169,6 +169,23 @@ All notable changes to GNSS-SDR will be documented in this file.
   tracked. This makes automatic the oscillator calibration proposed in C.
   Fernández-Prades, J. Arribas and P. Closas, "Turning a Television into a GNSS
   Receiver," ION GNSS+ 2013.
+- Added `GNSS-SDR.coarse_time_navigation` (default: `false`). When enabled, the
+  PVT block computes a position fix from the GPS L1 C/A satellites as soon as
+  six of them are synchronized to the data bits, without waiting for their time
+  of week, which the telemetry decoder delivers up to 12 s later. It needs
+  ephemerides from an assistance server or from XML files, and a rough position
+  and time of the receiver: `GNSS-SDR.AGNSS_ref_location` or the reference
+  position of the server, and `GNSS-SDR.AGNSS_ref_utc_time`, the reference time
+  of the server or, failing both, the clock of the host computer. The time can
+  be up to 100 s off. The position can be up to 150 km off, or three times its
+  uncertainty plus 1 km if that is less and
+  `GNSS-SDR.AGNSS_ref_location_uncertainty_m` or the server gives it. This is
+  coarse-time navigation (F. van Diggelen, "A-GPS: Assisted GPS, GNSS, and
+  SBAS," Artech House, 2009), in which the error of the time is a fifth unknown.
+  The fix is written to the log and to the terminal, with its own time to first
+  fix, and no other output uses it: they wait for the usual fix. Satellites
+  below `PVT.elevation_mask` are left out, and a fix from only six satellites is
+  reported as unverified. Not available in deterministic processing.
 
 ### Improvements in Efficiency:
 

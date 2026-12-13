@@ -678,6 +678,9 @@ rtklib_pvt_gs::rtklib_pvt_gs(uint32_t nchannels,
             d_eph_udp_sink_ptr = nullptr;
         }
 
+    d_coarse_time_navigation = conf_.coarse_time_navigation;
+    d_coarse_time_conf.elevation_mask_deg = rtk.opt.elmin * R2D;
+
     // Create message queue
     d_first_fix = true;
     const std::size_t max_num_messages = 100;
@@ -2198,7 +2201,24 @@ void rtklib_pvt_gs::msg_handler_telemetry(const pmt::pmt_t& msg)
             else if (msg_type_hash_code == d_coarse_time_reference_sptr_type_hash_code)
                 {
                     d_coarse_time_reference = *wht::any_cast<std::shared_ptr<Coarse_Time_Reference>>(pmt::any_ref(msg));
-                    DLOG(INFO) << "A priori position and time of the receiver have arrived";
+                    if (d_coarse_time_navigation && d_coarse_time_reference.valid)
+                        {
+                            std::ostringstream ss;
+                            ss << "[coarse-time] a priori position: " << d_coarse_time_reference.lat_deg << ", " << d_coarse_time_reference.lon_deg << "; a priori time from ";
+                            switch (d_coarse_time_reference.time_source)
+                                {
+                                case Coarse_Time_Reference::Time_Source::Configuration:
+                                    ss << "GNSS-SDR.AGNSS_ref_utc_time";
+                                    break;
+                                case Coarse_Time_Reference::Time_Source::Server:
+                                    ss << "the assistance server";
+                                    break;
+                                default:
+                                    ss << "the clock of this computer. For a recording, set GNSS-SDR.AGNSS_ref_utc_time to the time of its first sample";
+                                    break;
+                                }
+                            LOG(INFO) << ss.str();
+                        }
                 }
             else
                 {
@@ -3167,6 +3187,150 @@ void rtklib_pvt_gs::report_solution_outage()
 }
 
 
+void rtklib_pvt_gs::try_coarse_time_fix(const Gnss_Synchro** in, int32_t epoch)
+{
+    std::vector<Coarse_Time_Measurement> measurements;
+    uint64_t newest_sample = 0;
+    for (uint32_t i = 0; i < d_nchannels; i++)
+        {
+            const Gnss_Synchro& obs = in[i][epoch];
+            // what a channel reports when it loses the lock is not a code epoch
+            if (obs.Flag_valid_symbol_output && obs.System == 'G' && obs.Signal[0] == '1' && obs.Signal[1] == 'C' && obs.PRN != 0 && obs.fs > 0)
+                {
+                    Coarse_Time_Measurement meas;
+                    meas.prn = obs.PRN;
+                    meas.fs = obs.fs;
+                    meas.tracking_sample_counter = obs.Tracking_sample_counter;
+                    meas.code_phase_samples = obs.Code_phase_samples;
+                    meas.carrier_doppler_hz = obs.Carrier_Doppler_hz;
+                    meas.cn0_db_hz = obs.CN0_dB_hz;
+                    measurements.push_back(meas);
+                    newest_sample = std::max(newest_sample, obs.Tracking_sample_counter);
+                }
+        }
+    // every epoch until there is a fix, and once per second afterwards
+    if (measurements.empty() || newest_sample < d_coarse_time_next_sample)
+        {
+            return;
+        }
+
+    const Coarse_Time_Solution solution = coarse_time_fix(measurements, d_internal_pvt_solver->gps_ephemeris_map,
+        d_internal_pvt_solver->gps_iono, d_coarse_time_reference, d_coarse_time_conf);
+    if (!solution.valid)
+        {
+            // each reason is reported once. Too few satellites is the normal
+            // state until enough channels are synchronized to their data bits
+            const uint32_t outcome = 1U << static_cast<uint32_t>(solution.status);
+            const bool expected = solution.status == Coarse_Time_Status::Few_Satellites && measurements.size() < 6;
+            if ((d_coarse_time_reported & outcome) == 0U && !expected)
+                {
+                    d_coarse_time_reported |= outcome;
+                    std::ostringstream ss;
+                    ss << "[coarse-time] no position fix: " << solution.reason;
+                    if (solution.status == Coarse_Time_Status::Few_Satellites)
+                        {
+                            ss << ". Only " << solution.prn.size() << " of the " << measurements.size()
+                               << " satellites synchronized to their data bits are above the elevation mask with a valid ephemeris and enough C/N0";
+                        }
+                    else if (solution.status == Coarse_Time_Status::No_Reference)
+                        {
+                            ss << ". Set GNSS-SDR.AGNSS_ref_location, or use an assistance server that gives a reference position";
+                        }
+                    else if (solution.status == Coarse_Time_Status::Time_Out_Of_Range)
+                        {
+                            ss << ". For a recording, set GNSS-SDR.AGNSS_ref_utc_time to the time of its first sample";
+                        }
+                    else if (solution.status == Coarse_Time_Status::Large_Residuals)
+                        {
+                            ss << " (";
+                            for (size_t k = 0; k < solution.prn.size(); k++)
+                                {
+                                    ss << (k == 0 ? "G" : ", G") << solution.prn[k] << ": " << solution.residual_m[k] << " m";
+                                }
+                            ss << ")";
+                        }
+                    LOG(INFO) << ss.str();
+                }
+            return;
+        }
+
+    const bool is_first = !d_coarse_time_fix.valid;
+    d_coarse_time_fix = solution;
+    d_coarse_time_next_sample = solution.sample_counter + static_cast<uint64_t>(measurements.front().fs);
+
+    const gtime_t utc = gpst2utc(solution.gps_time);
+    const boost::posix_time::ptime utc_time = boost::posix_time::from_time_t(utc.time) + boost::posix_time::microseconds(static_cast<int64_t>(utc.sec * 1.0e6));
+    std::ostringstream ss;
+    ss << (is_first ? "First coarse-time position fix at " : "[coarse-time] position fix at ");
+    if (d_show_local_time_zone)
+        {
+            ss << utc_time + d_utc_diff_time << d_local_time_str;
+        }
+    else
+        {
+            ss << utc_time << " UTC";
+        }
+    ss << " is Lat = " << solution.lat_deg
+       << " [deg], Long = " << solution.lon_deg
+       << " [deg], Height = " << solution.height_m
+       << " [m], with " << solution.prn.size() << " satellites"
+       << (solution.verified ? "" : " (unverified)");
+    if (is_first)
+        {
+            std::cout << ss.str() << std::endl;
+            const std::chrono::duration<double> elapsed_seconds = std::chrono::system_clock::now() - d_start;
+            ss << "\nTime to first coarse-time fix: " << elapsed_seconds.count() << " [s] (wall clock)\n"
+               << "Time to first coarse-time fix: " << static_cast<double>(solution.sample_counter) / static_cast<double>(measurements.front().fs) << " [s] (processing time)\n"
+               << "[coarse-time]";
+        }
+    else
+        {
+            ss << ",";
+        }
+    ss << " a priori time corrected by " << solution.time_error_s
+       << " s, residuals of " << solution.residual_rms_m
+       << " m RMS, PDOP = " << solution.pdop << ", satellites:";
+    for (const auto prn : solution.prn)
+        {
+            ss << " G" << prn;
+        }
+    LOG(INFO) << ss.str();
+}
+
+
+std::string rtklib_pvt_gs::compare_with_coarse_time_fix() const
+{
+    if (!d_coarse_time_fix.valid || d_gnss_observables_map.empty())
+        {
+            return {};
+        }
+    const Gnss_Synchro& obs = d_gnss_observables_map.cbegin()->second;
+    if (obs.fs <= 0)
+        {
+            return {};
+        }
+    const auto fs = static_cast<double>(obs.fs);
+    // The sample of this epoch is that of the tracking data of a channel plus
+    // what its time of week advanced since
+    const double tow_advance_s = std::remainder(obs.interp_TOW_ms - static_cast<double>(obs.TOW_at_current_symbol_ms), 604800000.0) / 1000.0;
+    const double epoch_sample = static_cast<double>(obs.Tracking_sample_counter) + obs.Code_phase_samples + tow_advance_s * fs;
+    const double elapsed_s = (epoch_sample - static_cast<double>(d_coarse_time_fix.sample_counter)) / fs;
+    const double time_difference_s = timediff(d_coarse_time_fix.gps_time, timeadd(d_user_pvt_solver->pvt_sol.time, -elapsed_s));
+
+    const std::array<double, 3> position = d_user_pvt_solver->get_rx_pos();
+    const double llh[3] = {d_user_pvt_solver->get_latitude() * D2R, d_user_pvt_solver->get_longitude() * D2R, 0.0};
+    const double difference[3] = {d_coarse_time_fix.ecef_m[0] - position[0], d_coarse_time_fix.ecef_m[1] - position[1], d_coarse_time_fix.ecef_m[2] - position[2]};
+    double enu[3];
+    ecef2enu(llh, difference, enu);
+
+    std::ostringstream ss;
+    ss << "[coarse-time] the last coarse-time fix, " << std::abs(elapsed_s) << (elapsed_s < 0.0 ? " s later" : " s earlier")
+       << ", was " << std::hypot(enu[0], enu[1]) << " m away horizontally and " << enu[2]
+       << " m vertically, and its time was off by " << time_difference_s * 1000.0 << " ms";
+    return ss.str();
+}
+
+
 void rtklib_pvt_gs::apply_deterministic_telemetry(uint64_t epoch_sample)
 {
     // Due messages in stamp order, then channel order. The messages of a
@@ -3525,6 +3689,11 @@ int rtklib_pvt_gs::work(int noutput_items, gr_vector_const_void_star& input_item
                 }
 
             // ############ 2. APPLY HAS CORRECTIONS IF AVAILABLE ####
+            if (d_coarse_time_navigation && d_first_fix)
+                {
+                    try_coarse_time_fix(in, epoch);
+                }
+
             if (d_use_has_corrections && !d_gnss_observables_map.empty())
                 {
                     this->update_HAS_corrections();
@@ -3900,6 +4069,11 @@ int rtklib_pvt_gs::work(int noutput_items, gr_vector_const_void_star& input_item
                                                     ss << "\nFirst NMEA message: " << d_nmea_printer->get_GPGGA(d_user_pvt_solver.get());
                                                 }
                                             LOG(INFO) << ss.str();
+                                            const std::string coarse_time_comparison = compare_with_coarse_time_fix();
+                                            if (!coarse_time_comparison.empty())
+                                                {
+                                                    LOG(INFO) << coarse_time_comparison;
+                                                }
 
                                             send_ttff_msg(ttff);
                                             d_first_fix = false;

@@ -116,6 +116,7 @@ public:
     bool monitor_ephemeris_enabled = false;
     bool protobuf_enabled = true;
     bool enable_rx_clock_correction = true;
+    bool coarse_time_navigation = false;  //!< position fix before the time of week is decoded
     bool show_local_time_zone = false;
     bool dump = false;
     bool dump_mat = true;

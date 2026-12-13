@@ -152,6 +152,13 @@ All notable changes to GNSS-SDR will be documented in this file.
   server gives it with its reference position. For a configured position it is
   set with the new `GNSS-SDR.AGNSS_ref_location_uncertainty_m` parameter
   (default: `0`).
+- A satellite whose acquisition fails with a Doppler window narrowed by a
+  prediction before the first fix is no longer searched in that window forever.
+  After `GNSS-SDR.doppler_prediction_max_failures` such failures (default: `2`;
+  `0` disables it), it is searched over the full Doppler grid until it is
+  acquired. Retries made by the channel itself
+  (`Acquisition_XX.repeat_satellite=true`) are not counted and keep their
+  window.
 
 ### Improvements in Efficiency:
 

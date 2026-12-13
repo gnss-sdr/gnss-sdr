@@ -371,6 +371,8 @@ private:
     // GNSS-SDR.acquisition_max_retry_rate_hz sets the limit (0 disables it).
     double acquisition_retry_min_interval_s_;
     std::unordered_map<std::string, double> last_acquisition_attempt_rx_time_s_;
+
+    std::vector<bool> channel_prefix_narrowed_;  // last acquisition of the channel used a window narrowed before the fix
     bool InAcquisitionCooldown(const Gnss_Signal& gs, double receiver_time_s) const;
     void MarkAcquisitionAttempt(const Gnss_Signal& gs, double receiver_time_s);
 
@@ -418,6 +420,13 @@ private:
     bool enable_e6_has_rx_;
     bool enable_secondary_signal_status_gating_;
     bool deterministic_;
+
+    // Doppler windows predicted before the first fix may be wrong: after
+    // GNSS-SDR.doppler_prediction_max_failures failed acquisitions of a
+    // PRN/signal in one (0: never), it is searched over the full grid until
+    // one of its acquisitions succeeds. Failures by PRN/signal.
+    uint32_t doppler_prediction_max_failures_;
+    std::unordered_map<std::string, uint32_t> prefix_narrowing_failures_;
 };
 
 

@@ -125,6 +125,14 @@ bool is_galileo_tow_consumer(const std::string& sig)
     return sig == "E6";
 }
 
+
+// PRN/signal key of the acquisition cooldown and of the full-grid retry
+std::string acquisition_cooldown_key(const Gnss_Signal& gs)
+{
+    const auto sat = gs.get_satellite();
+    return sat.get_system_short() + std::to_string(sat.get_PRN()) + "_" + gs.get_signal_str();
+}
+
 }  // namespace
 
 GNSSFlowgraph::GNSSFlowgraph(std::shared_ptr<ConfigurationInterface> configuration,
@@ -2140,6 +2148,11 @@ void GNSSFlowgraph::acquisition_manager(unsigned int who)
                         {
                             channels_state_[current_channel] = 2;
                             acq_channels_count_++;
+                            if (channel_prefix_narrowed_.size() <= current_channel)
+                                {
+                                    channel_prefix_narrowed_.resize(current_channel + 1, false);
+                                }
+                            channel_prefix_narrowed_[current_channel] = false;
                             DLOG(INFO) << "Channel " << current_channel
                                        << " Starting acquisition " << channels_[current_channel]->get_signal().get_satellite()
                                        << ", Signal " << channels_[current_channel]->get_signal().get_signal_str();
@@ -2161,6 +2174,7 @@ void GNSSFlowgraph::acquisition_manager(unsigned int who)
                                     // Fall back to geometric Doppler for visible satellites. Secondary signals
                                     // require opt-in; pre-fix predictions also require explicit uncertainty bounds.
                                     bool doppler_predicted = false;
+                                    bool before_fix = false;
                                     double predicted_doppler_hz = 0.0;
                                     double doppler_uncertainty_hz = 0.0;
                                     uint32_t doppler_num_bins = 0;
@@ -2179,8 +2193,15 @@ void GNSSFlowgraph::acquisition_manager(unsigned int who)
                                                     if (doppler_predicted)
                                                         {
                                                             doppler_uncertainty_hz = satellite_visibility_->PredictedDopplerUncertaintyHz(fix_status, signal_str);
+                                                            before_fix = !(std::isfinite(fix_status.RX_time) && fix_status.RX_time >= 0.0);
                                                         }
                                                 }
+                                        }
+                                    // Consume the retry when this signal is searched, even if its prediction is unavailable.
+                                    if ((before_fix || !doppler_predicted) && !pending_full_grid_.empty() &&
+                                        pending_full_grid_.erase(acquisition_cooldown_key(channels_[current_channel]->get_signal())) != 0)
+                                        {
+                                            doppler_predicted = false;
                                         }
                                     if (doppler_predicted)
                                         {
@@ -2196,6 +2217,7 @@ void GNSSFlowgraph::acquisition_manager(unsigned int who)
                                                       << ": alm/ephe-predicted Doppler " << predicted_doppler_hz
                                                       << " Hz +/- " << doppler_uncertainty_hz << " Hz, " << doppler_num_bins << " bin(s)";
                                             channels_[current_channel]->assist_acquisition_doppler(predicted_doppler_hz, doppler_num_bins);
+                                            channel_prefix_narrowed_[current_channel] = before_fix;
                                         }
                                     else
                                         {
@@ -2280,6 +2302,11 @@ void GNSSFlowgraph::apply_action(unsigned int who, unsigned int what)
         case 0:
             gs = channels_[who]->get_signal();
             DLOG(INFO) << "Channel " << who << " ACQ FAILED satellite " << gs.get_satellite() << ", Signal " << gs.get_signal_str();
+            if (who < channel_prefix_narrowed_.size() && channel_prefix_narrowed_[who])
+                {
+                    channel_prefix_narrowed_[who] = false;
+                    pending_full_grid_.insert(acquisition_cooldown_key(gs));
+                }
             channels_state_[who] = 0;
             if (acq_channels_count_ > 0)
                 {
@@ -2300,6 +2327,11 @@ void GNSSFlowgraph::apply_action(unsigned int who, unsigned int what)
             // the satellite is now classified excluded. The search mask only saves CPU
             // on unlikely searches; PVT.elevation_mask still gates use in the fix.
             DLOG(INFO) << "Channel " << who << " ACQ SUCCESS satellite " << gs.get_satellite();
+            pending_full_grid_.erase(acquisition_cooldown_key(gs));
+            if (who < channel_prefix_narrowed_.size())
+                {
+                    channel_prefix_narrowed_[who] = false;
+                }
 
             // If the satellite is in the list of available ones, remove it.
             remove_signal(gs);
@@ -3447,16 +3479,6 @@ Gnss_Signal GNSSFlowgraph::search_next_signal(const std::string& searched_signal
 
     return result;
 }
-
-
-namespace
-{
-std::string acquisition_cooldown_key(const Gnss_Signal& gs)
-{
-    const auto sat = gs.get_satellite();
-    return sat.get_system_short() + std::to_string(sat.get_PRN()) + "_" + gs.get_signal_str();
-}
-}  // namespace
 
 
 bool GNSSFlowgraph::InAcquisitionCooldown(const Gnss_Signal& gs, double receiver_time_s) const

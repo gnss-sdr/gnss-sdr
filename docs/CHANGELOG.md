@@ -153,6 +153,9 @@ All notable changes to GNSS-SDR will be documented in this file.
   elevation mask. Those of the XML files of an earlier session are not used.
 - Before the first fix, the predicted Doppler window accounts for position
   uncertainty when using a reference position from SUPL.
+- When acquisition fails in a Doppler window predicted before the first fix,
+  the next attempt for that satellite and signal uses the full grid once.
+  A further failure returns the search to the predicted window.
 
 ### Improvements in Efficiency:
 

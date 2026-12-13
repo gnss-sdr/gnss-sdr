@@ -41,6 +41,12 @@ the ones the code in the tree was generated from. `generate.sh` cuts the
 subsets, runs asn1c and prepares the result. Then replace `../asn-lpp`,
 `../asn-ulp2`, `../asn-runtime` and `../asn_sources.cmake` by the ones in `out`.
 
+The code in those three directories is kept as generated. It is formatted with
+clang-format by `generate.sh`, and it is left out of the clang-tidy job of the
+CI workflow: do not apply clang-tidy fixes to it. Some of them rename the
+feature-test macros of the runtime, and all of them only reach the codecs that
+are compiled.
+
 ## Files
 
 | File                      | Purpose                                                                |

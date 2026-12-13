@@ -440,7 +440,15 @@ void Gr_Complex_Ip_Packet_Source::pcap_callback(__attribute__((unused)) u_char *
 
 void Gr_Complex_Ip_Packet_Source::my_pcap_loop_thread(pcap_t *pcap_handle)
 {
-    pcap_loop(pcap_handle, -1, Gr_Complex_Ip_Packet_Source::static_pcap_callback, reinterpret_cast<u_char *>(this));
+    const int status = pcap_loop(pcap_handle, -1, Gr_Complex_Ip_Packet_Source::static_pcap_callback, reinterpret_cast<u_char *>(this));
+    if (status == PCAP_ERROR_BREAK)
+        {
+            return;  // ended by close_capture()
+        }
+    // The capture ended on its own: no more samples, so the receiver is told to stop.
+    const std::string reason = (status == PCAP_ERROR) ? std::string(": ") + pcap_geterr(pcap_handle) : std::string();
+    LOG(WARNING) << "The capture of UDP packets on " << d_src_device << " ended" << reason << ". Stopping the receiver.";
+    d_queue->push(pmt::make_any(command_event_make(200, 0)));
 }
 
 

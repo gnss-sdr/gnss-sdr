@@ -26,22 +26,25 @@
 #include "configuration_interface.h"
 #include "gnss_sdr_flags.h"
 #include "gnss_sdr_string_literals.h"
-#include <algorithm>        // for std::max
-#include <cerrno>           // errno, EINTR
-#include <chrono>           // for std::chrono
-#include <cmath>            // for std::floor
-#include <cstring>          // std::strerror
-#include <exception>        // for std::exception
-#include <fcntl.h>          // open, O_RDWR, O_CLOEXEC
-#include <iostream>         // for std::cout
-#include <iterator>         // for std::begin, std::end
+#include <algorithm>  // for std::max
+#include <cerrno>     // errno, EINTR
+#include <chrono>     // for std::chrono
+#include <cmath>      // for std::floor
+#include <cstring>    // std::strerror
+#include <exception>  // for std::exception
+#include <fcntl.h>    // open, O_RDWR, O_CLOEXEC
+#include <iostream>   // for std::cout
+#include <iterator>   // for std::begin, std::end
+#include <linux/gpio.h>
 #include <linux/i2c-dev.h>  // I2C_FUNCS, I2C_RDWR, i2c_rdwr_ioctl_data
 #include <linux/i2c.h>      // i2c_msg, I2C_FUNC_I2C
 #include <numeric>          // for std::gcd
-#include <stdexcept>        // for std::runtime_error
-#include <sys/file.h>       // For flock(), LOCK_EX, LOCK_NB, and LOCK_UN
-#include <sys/ioctl.h>      // ioctl
-#include <unistd.h>         // access, close
+#include <sstream>
+#include <stdexcept>    // for std::runtime_error
+#include <sys/file.h>   // For flock(), LOCK_EX, LOCK_NB, and LOCK_UN
+#include <sys/ioctl.h>  // ioctl
+#include <system_error>
+#include <unistd.h>  // access, close
 
 #if USE_GLOG_AND_GFLAGS
 #include <glog/logging.h>
@@ -50,100 +53,10 @@
 #include <absl/log/log.h>
 #endif
 
-using namespace std::string_literals;
-
-void delay(unsigned ms)
-{
-    std::this_thread::sleep_for(std::chrono::milliseconds(ms));
-}
-
-class Bridge
-{
-    int fd_ = -1;
-
-public:
-    explicit Bridge(const std::string& path)
-    {
-        // Require a Linux child adapter of the board's I2C mux, already routed
-        // by the kernel. Never manually race the kernel for the mux register.
-        auto slash = path.find_last_of('/');
-        auto node = path.substr(slash == std::string::npos ? 0 : slash + 1);
-        if (node.rfind("i2c-", 0) != 0 || node.size() == 4 ||
-            node.substr(4).find_first_not_of("0123456789") != std::string::npos)
-            {
-                throw std::runtime_error("Use an explicit /dev/i2c-N adapter path");
-            }
-        const auto sysdev = "/sys/bus/i2c/devices/" + node.substr(4) + "-002f/driver";
-        if (access(sysdev.c_str(), F_OK) == 0)
-            {
-                throw std::runtime_error("Bridge 0x2f has a bound kernel driver; use its SPI interface instead.");
-            }
-        fd_ = open(path.c_str(), O_RDWR | O_CLOEXEC);
-        if (fd_ < 0)
-            {
-                throw std::runtime_error("Cannot open " + path + ": " + std::strerror(errno));
-            }
-        if (flock(fd_, LOCK_EX | LOCK_NB) < 0)
-            {
-                const std::string error = std::strerror(errno);
-                close(fd_);
-                fd_ = -1;
-                throw std::runtime_error("Failed to lock I2C adapter: " + error);
-            }
-        unsigned long funcs = 0;
-        if (ioctl(fd_, I2C_FUNCS, &funcs) < 0 || !(funcs & I2C_FUNC_I2C))
-            {
-                close(fd_);
-                fd_ = -1;
-                throw std::runtime_error("Adapter does not support I2C_RDWR transfers");
-            }
-    }
-    Bridge(const Bridge&) = delete;
-    Bridge& operator=(const Bridge&) = delete;
-    ~Bridge()
-    {
-        if (fd_ >= 0) close(fd_);
-    }
-    void send(unsigned char* data, unsigned short count)
-    {
-        i2c_msg m{};
-        m.addr = 0x2f;
-        m.len = count;
-        m.buf = data;
-        i2c_rdwr_ioctl_data x{&m, 1};
-        int r;
-        do
-            {
-                r = ioctl(fd_, I2C_RDWR, &x);
-            }
-        while (r < 0 && errno == EINTR);
-        if (r < 0)
-            {
-                throw std::runtime_error(std::string("I2C transfer to CLK104 bridge 0x2f failed: ") + std::strerror(errno));
-            }
-        if (r != 1)
-            {
-                throw std::runtime_error("Incomplete I2C transfer");
-            }
-        delay(2);  // Bridge SPI transaction must complete before another command.
-    }
-    void setup()
-    {
-        unsigned char b[] = {0xf0, 0x03};
-        send(b, 2);
-    }
-    void reg(unsigned char select, uint32_t word)
-    {
-        unsigned char b[] = {select, static_cast<unsigned char>(word >> 16),
-            static_cast<unsigned char>(word >> 8), static_cast<unsigned char>(word)};
-        send(b, 4);
-    }
-};
-
 ZCU208SignalSourceFPGA::ZCU208SignalSourceFPGA(const ConfigurationInterface* configuration,
     const std::string& role, unsigned int in_stream, unsigned int out_stream,
     Concurrent_Queue<pmt::pmt_t>* queue __attribute__((unused)))
-    : SignalSourceBase(configuration, role, "ZCU208_Signal_Source_FPGA"s),
+    : SignalSourceBase(configuration, role, std::string("ZCU208_Signal_Source_FPGA")),
       bus(configuration->property(role + ".i2c", std::string{})),
       in_stream_(in_stream),
       out_stream_(out_stream),
@@ -190,29 +103,65 @@ ZCU208SignalSourceFPGA::ZCU208SignalSourceFPGA(const ConfigurationInterface* con
     try
         {
             // Frequencies are in Hz; RFDC configuration is performed separately.
-            const auto plan = compute_clock_plan(reference_clock_frequency_hz, sampling_frequency_hz, reference_clock_input);
+            auto plan = compute_clock_plan(reference_clock_frequency_hz, sampling_frequency_hz, reference_clock_input);
             print_plan(plan);
-            Bridge bridge(bus);
-            bridge.setup();
+            open_clk104_bridge(bus);
+            open_clk104_mux(configuration->property(role + ".clk104_gpio_device", std::string("a0090000.gpio")));
+            setup_clk104_bridge();
             std::cout << "Programming LMK (SS1)...\n";
-            for (auto w : plan.lmk_registers) bridge.reg(0x02, w);
+            for (auto w : plan.lmk_registers) write_register(0x02, w);
             delay(2000);  // Settle PLL1/PLL2. A delay does NOT prove lock.
-            std::cout << "Programming ADC LMX (SS3)...\n";
-            for (unsigned i = 0; i < plan.lmx_registers.size(); ++i)
+            select_lmk_readback();
+            verify_registers(plan.lmk_registers, true);
+            select_mux_input(0);  // ADC MUXOUT
+            // Keep MUXOUT on SPI until verification finishes. Restore lock
+            // indication without triggering another VCO calibration.
+            const auto final_r0 = plan.lmx_registers.back() & ~LMX_FCAL_EN_MASK;
+            for (auto& word : plan.lmx_registers)
                 {
-                    bridge.reg(0x08, plan.lmx_registers[i]);
-                    // Extra time after reset and between the two final FCAL writes.
-                    if (i == 0 || i == 1 || plan.lmx_registers[i] >> 16 == 0) delay(10);
+                    if ((word >> 16) == 0) word &= ~LMX_MUXOUT_LD_SEL_MASK;
                 }
-            delay(200);
-            std::cout << "Register writes completed. PLL lock and frequency are NOT automatically verified.\n"
+            std::cout << "Programming ADC LMX (SS3)...\n";
+            try
+                {
+                    for (unsigned i = 0; i < plan.lmx_registers.size(); ++i)
+                        {
+                            write_register(0x08, plan.lmx_registers[i]);
+                            // Extra time after reset and between the two final FCAL writes.
+                            if (i == 0 || i == 1 || plan.lmx_registers[i] >> 16 == 0) delay(10);
+                        }
+                    delay(200);
+                    verify_registers(plan.lmx_registers, false);
+                }
+            catch (...)
+                {
+                    try
+                        {
+                            write_register(0x08, final_r0);
+                        }
+                    catch (const std::exception& e)
+                        {
+                            LOG(WARNING) << "Cannot restore ADC MUXOUT: " << e.what();
+                        }
+                    throw;
+                }
+            write_register(0x08, final_r0);
+            std::cout << "CLK104 register readback passed. PLL lock and frequency are NOT automatically verified.\n"
                          "Check DS1 (LMK) and DS2 (ADC LMX), and measure output before ADC acquisition.\n";
         }
     catch (const std::exception& e)
         {
+            close_clk104_devices();
             LOG(ERROR) << "Problem configuring CLK104: " << e.what();
             throw;
         }
+
+    catch (...)
+        {
+            close_clk104_devices();
+            throw;
+        }
+    close_clk104_devices();
 
     // configure FPGA switch, buffer monitor and dynamic bits selector
 
@@ -269,12 +218,12 @@ ZCU208SignalSourceFPGA::~ZCU208SignalSourceFPGA()
         {
             try
                 {
-                    Bridge bridge(bus);
-                    bridge.setup();
-                    const auto power_down = [&bridge](unsigned char select, uint32_t word, const char* device) {
+                    open_clk104_bridge(bus);
+                    setup_clk104_bridge();
+                    const auto power_down = [this](unsigned char select, uint32_t word, const char* device) {
                         try
                             {
-                                bridge.reg(select, word);
+                                write_register(select, word);
                             }
                         catch (const std::exception& e)
                             {
@@ -291,50 +240,40 @@ ZCU208SignalSourceFPGA::~ZCU208SignalSourceFPGA()
                 {
                     LOG(WARNING) << "Problem accessing CLK104 for shutdown: " << e.what();
                 }
+            close_clk104_devices();
         }
 }
 
-
-void ZCU208SignalSourceFPGA::run_dynamic_bit_selection_process()
+void ZCU208SignalSourceFPGA::connect(gr::top_block_sptr top_block)
 {
-    bool dynamic_bit_selection_active = true;
-
-    while (dynamic_bit_selection_active)
-        {
-            // setting the bit selection to the top bits
-            dynamic_bit_selection_fpga->bit_selection();
-            std::this_thread::sleep_for(std::chrono::milliseconds(GAIN_CONTROL_PERIOD_ms));
-            std::lock_guard<std::mutex> lock(dynamic_bit_selection_mutex);
-            if (enable_dynamic_bit_selection_ == false)
-                {
-                    dynamic_bit_selection_active = false;
-                }
-        }
+    if (top_block)
+        { /* top_block is not null */
+        };
+    DLOG(INFO) << "ZCU208 FPGA source nothing to connect";
 }
 
-void ZCU208SignalSourceFPGA::run_buffer_monitor_process()
+
+void ZCU208SignalSourceFPGA::disconnect(gr::top_block_sptr top_block)
 {
-    bool enable_ovf_check_buffer_monitor_active = true;
-
-    std::this_thread::sleep_for(std::chrono::milliseconds(BUFFER_MONITOR_INITIAL_DELAY_ms));
-
-    while (enable_ovf_check_buffer_monitor_active)
-        {
-            if (buffer_monitor_fpga->check_buffer_overflow_and_monitor_buffer_status())
-                {
-                    // If a buffer overflow is detected, the receiver may not function correctly.
-                    // This compromises system reliability and can lead to undefined behavior.
-                    // To prevent further issues, execution is halted.
-                    LOG(FATAL) << "Buffer Overflow Detected – Execution Halted";
-                }
-            std::this_thread::sleep_for(std::chrono::milliseconds(BUFFER_MONITOR_PERIOD_ms));
-            std::lock_guard<std::mutex> lock(buffer_monitor_mutex);
-            if (enable_ovf_check_buffer_monitor_active_ == false)
-                {
-                    enable_ovf_check_buffer_monitor_active = false;
-                }
-        }
+    if (top_block)
+        { /* top_block is not null */
+        };
+    DLOG(INFO) << "ZCU208 FPGA source nothing to disconnect";
 }
+
+
+gr::basic_block_sptr ZCU208SignalSourceFPGA::get_left_block()
+{
+    LOG(WARNING) << "Trying to get signal source left block.";
+    return {};
+}
+
+
+gr::basic_block_sptr ZCU208SignalSourceFPGA::get_right_block()
+{
+    return {};
+}
+
 
 std::string ZCU208SignalSourceFPGA::find_clk104_i2c()
 {
@@ -371,6 +310,265 @@ std::string ZCU208SignalSourceFPGA::find_clk104_i2c()
         }
 
     return device.string();
+}
+
+void ZCU208SignalSourceFPGA::open_clk104_bridge(const std::string& path)
+{
+    // Require a Linux child adapter of the board's I2C mux, already routed
+    // by the kernel. Never manually race the kernel for the mux register.
+    auto slash = path.find_last_of('/');
+    auto node = path.substr(slash == std::string::npos ? 0 : slash + 1);
+    if (node.rfind("i2c-", 0) != 0 || node.size() == 4 ||
+        node.substr(4).find_first_not_of("0123456789") != std::string::npos)
+        {
+            throw std::runtime_error("Use an explicit /dev/i2c-N adapter path");
+        }
+    const auto sysdev = "/sys/bus/i2c/devices/" + node.substr(4) + "-002f/driver";
+    if (access(sysdev.c_str(), F_OK) == 0)
+        {
+            throw std::runtime_error("Bridge 0x2f has a bound kernel driver; use its SPI interface instead.");
+        }
+    clk104_i2c_fd_ = open(path.c_str(), O_RDWR | O_CLOEXEC);
+    if (clk104_i2c_fd_ < 0)
+        {
+            throw std::runtime_error("Cannot open " + path + ": " + std::strerror(errno));
+        }
+    if (flock(clk104_i2c_fd_, LOCK_EX | LOCK_NB) < 0)
+        {
+            const std::string error = std::strerror(errno);
+            throw std::runtime_error("Failed to lock I2C adapter: " + error);
+        }
+    unsigned long funcs = 0;
+    if (ioctl(clk104_i2c_fd_, I2C_FUNCS, &funcs) < 0 || !(funcs & I2C_FUNC_I2C))
+        {
+            throw std::runtime_error("Adapter does not support I2C_RDWR transfers");
+        }
+}
+
+// ZCU208 Bank 68: AXI GPIO bits 0/1 drive CLK104 U12 S0/S1 via C11/B12.
+// Resolve the platform device at runtime because gpiochip numbers vary.
+void ZCU208SignalSourceFPGA::open_clk104_mux(const std::string& controller)
+{
+    const auto path = std::filesystem::path("/sys/bus/platform/devices") / controller;
+    if (!std::filesystem::is_directory(path))
+        throw std::runtime_error("Missing CLK104 AXI GPIO " + path.string() + ". Check the running device tree and clk104_gpio_device.");
+    for (const auto& entry : std::filesystem::directory_iterator(path))
+        {
+            const auto name = entry.path().filename().string();
+            if (name.rfind("gpiochip", 0) != 0) continue;
+            const int chip = open(("/dev/" + name).c_str(), O_RDONLY | O_CLOEXEC);
+            if (chip < 0) throw std::system_error(errno, std::generic_category(), "Opening " + name);
+            gpiochip_info info{};
+            if (ioctl(chip, GPIO_GET_CHIPINFO_IOCTL, &info) < 0)
+                {
+                    const int error = errno;
+                    close(chip);
+                    throw std::system_error(error, std::generic_category(), "Inspecting " + name);
+                }
+            if (info.lines != 2)
+                {
+                    close(chip);
+                    throw std::runtime_error("Expected two GPIO lines on CLK104 AXI GPIO " + controller);
+                }
+            gpio_v2_line_request request{};
+            request.offsets[0] = 0;
+            request.offsets[1] = 1;
+            request.num_lines = 2;
+            std::strcpy(request.consumer, "gnss-sdr-clk104");
+            request.config.flags = GPIO_V2_LINE_FLAG_OUTPUT;
+            request.config.num_attrs = 1;
+            request.config.attrs[0].attr.id = GPIO_V2_LINE_ATTR_ID_OUTPUT_VALUES;
+            request.config.attrs[0].attr.values = 2;  // U12 I2A, LMK STATUS_LD1
+            request.config.attrs[0].mask = 3;
+            const int result = ioctl(chip, GPIO_V2_GET_LINE_IOCTL, &request);
+            const int error = errno;
+            close(chip);
+            if (result < 0) throw std::system_error(error, std::generic_category(), "Selecting CLK104 LMK readback");
+            clk104_mux_fd_ = request.fd;
+            std::cout << "CLK104 AXI GPIO " << controller << " on /dev/" << name << " (SEL0=0, SEL1=1)\n";
+            return;
+        }
+    throw std::runtime_error("No gpiochip under " + path.string() + ". Check the Xilinx GPIO driver.");
+}
+
+void ZCU208SignalSourceFPGA::close_clk104_devices() noexcept
+{
+    if (clk104_mux_fd_ >= 0)
+        {
+            close(clk104_mux_fd_);
+            clk104_mux_fd_ = -1;
+        }
+    if (clk104_i2c_fd_ >= 0)
+        {
+            close(clk104_i2c_fd_);
+            clk104_i2c_fd_ = -1;
+        }
+}
+
+void ZCU208SignalSourceFPGA::setup_clk104_bridge()
+{
+    unsigned char b[] = {0xf0, 0x03};
+    transfer_clk104(b, 2);
+}
+
+void ZCU208SignalSourceFPGA::transfer_clk104(unsigned char* data, unsigned short count, uint16_t flags)
+{
+    i2c_msg m{};
+    m.addr = 0x2f;
+    m.flags = flags;
+    m.len = count;
+    m.buf = data;
+    i2c_rdwr_ioctl_data x{&m, 1};
+    int r;
+    do
+        {
+            r = ioctl(clk104_i2c_fd_, I2C_RDWR, &x);
+        }
+    while (r < 0 && errno == EINTR);
+    if (r < 0)
+        {
+            throw std::runtime_error(std::string("I2C transfer to CLK104 bridge 0x2f failed: ") + std::strerror(errno));
+        }
+    if (r != 1)
+        {
+            throw std::runtime_error("Incomplete I2C transfer");
+        }
+    delay(2);  // Bridge SPI transaction must complete before another command.
+}
+
+void ZCU208SignalSourceFPGA::select_mux_input(unsigned input) const
+{
+    gpio_v2_line_values values{};
+    values.mask = 3;
+    values.bits = input;
+    if (ioctl(clk104_mux_fd_, GPIO_V2_LINE_SET_VALUES_IOCTL, &values) < 0)
+        throw std::system_error(errno, std::generic_category(), "Selecting CLK104 U12 readback input");
+}
+
+unsigned ZCU208SignalSourceFPGA::selected_mux_input() const
+{
+    gpio_v2_line_values values{};
+    values.mask = 3;
+    if (ioctl(clk104_mux_fd_, GPIO_V2_LINE_GET_VALUES_IOCTL, &values) < 0)
+        throw std::system_error(errno, std::generic_category(), "Reading CLK104 U12 GPIOs");
+    return values.bits & values.mask;
+}
+
+// Try the nominal U12 input first. Only the return path changes during
+// discovery: every SPI transaction is a read addressed to LMK SS1.
+void ZCU208SignalSourceFPGA::select_lmk_readback()
+{
+    std::ostringstream results;
+    for (unsigned input : {2u, 1u, 3u, 0u})
+        {
+            select_mux_input(input);
+            delay(2);
+            const auto high = read_register(true, 0x004);
+            const auto low = read_register(true, 0x005);
+            const auto id = (high << 8) | low;
+            results << " U12[" << input << "]=0x" << std::hex << id;
+            if (id == 0xd05b)
+                {
+                    std::cout << "LMK04828 product ID probe:" << results.str() << std::endl;
+                    return;  // Keep the matching path selected for register verification.
+                }
+        }
+    // TI LMK04828 table 63: select logic low on STATUS_LD1, then invert
+    // the push-pull driver. Sample MISO without relying on SPI ID decoding.
+    // Only change the status pin, and restore its profile on every exit.
+    constexpr uint32_t status_readback = 0x015f3b;
+    try
+        {
+            for (const auto word : {0x015f03u, 0x015f04u})
+                {
+                    write_register(0x02, word);
+                    results << (word == 0x015f03u ? " STATUS_LD1 low:" : " STATUS_LD1 high:");
+                    for (unsigned input = 0; input < 4; ++input)
+                        {
+                            select_mux_input(input);
+                            delay(2);
+                            const auto gpio = selected_mux_input();
+                            const auto sample = read_register(true, 0x004);
+                            results << " U12[" << input << ",GPIO=" << gpio << "]=0x" << sample;
+                        }
+                }
+        }
+    catch (...)
+        {
+            write_register(0x02, status_readback);
+            throw;
+        }
+    write_register(0x02, status_readback);
+    throw std::runtime_error("LMK04828 product ID readback failed (expected 0xd05b)." + results.str());
+}
+
+void ZCU208SignalSourceFPGA::write_register(unsigned char select, uint32_t word)
+{
+    unsigned char b[] = {select, static_cast<unsigned char>(word >> 16),
+        static_cast<unsigned char>(word >> 8), static_cast<unsigned char>(word)};
+    transfer_clk104(b, 4);
+}
+
+uint16_t ZCU208SignalSourceFPGA::read_register(bool lmk, unsigned address)
+{
+    // SC18IS602B buffers the three simultaneous MISO bytes. Finish
+    // the command with STOP before fetching the buffer in a separate read.
+    write_register(lmk ? 0x02 : 0x08, 0x800000u | (address << (lmk ? 8 : 16)));
+    unsigned char reply[3]{};
+    transfer_clk104(reply, sizeof(reply), I2C_M_RD);
+    return lmk ? reply[2] : (reply[1] << 8) | reply[2];
+}
+
+// TI SNAS605AS table 11. Exclude reset, reserved bits and fixed writes.
+uint16_t ZCU208SignalSourceFPGA::lmk_mask(unsigned address)
+{
+    if (address == 0) return 0x10;
+    if (address == 2) return 0x01;
+    if (address >= 0x100 && address < 0x138)
+        {
+            constexpr uint8_t output[] = {0x7f, 0xff, 0, 0xff, 0x7f, 0x1f, 0xff, 0xff};
+            return output[address % 8];
+        }
+    constexpr uint8_t masks[] = {
+        0x7f, 0x07, 0x1f, 0xff, 0x1f, 0xff, 0x03, 0x1f,  // 138
+        0xff, 0xff, 0x1f, 0xff, 0xff, 0x00, 0x3f, 0xff,  // 140
+        0x3f, 0x7f, 0x3f, 0xff, 0xff, 0x3f, 0xff, 0xff,  // 148
+        0x5f, 0x3f, 0xff, 0x3f, 0xff, 0x3f, 0xff, 0x3f,  // 150
+        0xff, 0x3f, 0xff, 0xff, 0x3f, 0xff, 0x3f, 0xff,  // 158
+        0x0f, 0xff, 0xff, 0x03, 0xff, 0xff, 0x07, 0xff,  // 160
+        0xff, 0x7e, 0x7f, 0xff, 0x3f, 0xff, 0xff};       // 168
+    if (address >= 0x138 && address <= 0x16e) return masks[address - 0x138];
+    if (address == 0x173) return 0x60;
+    if (address == 0x17c || address == 0x17d) return 0xff;
+    return 0;
+}
+
+void ZCU208SignalSourceFPGA::verify_registers(const std::vector<uint32_t>& words, bool lmk)
+{
+    const unsigned shift = lmk ? 8 : 16;
+    // Reset and calibration sequences write R0 repeatedly. Only the last
+    // value is persistent. All other addresses occur once in these profiles.
+    bool checked_zero = false;
+    for (auto it = words.rbegin(); it != words.rend(); ++it)
+        {
+            const unsigned address = *it >> shift;
+            if (address == 0 && checked_zero) continue;
+            if (address == 0) checked_zero = true;
+            if (!lmk && address >= std::size(LMX_REGISTER_MASKS))
+                throw std::logic_error("Missing LMX2594 readback mask");
+            const auto mask = lmk ? lmk_mask(address) : LMX_REGISTER_MASKS[address];
+            if (!mask) continue;
+            const auto expected = *it & mask;
+            const auto actual = read_register(lmk, address);
+            if ((actual & mask) != expected)
+                {
+                    std::ostringstream error;
+                    error << (lmk ? "LMK04828" : "ADC LMX2594") << " register 0x" << std::hex
+                          << address << " mismatch, mask 0x" << mask << ", expected 0x"
+                          << expected << ", read 0x" << (actual & mask);
+                    throw std::runtime_error(error.str());
+                }
+        }
 }
 
 ZCU208SignalSourceFPGA::ClockPlan ZCU208SignalSourceFPGA::compute_clock_plan(
@@ -495,33 +693,48 @@ void ZCU208SignalSourceFPGA::print_plan(const ClockPlan& plan)
               << "This profile changes shared LMK clocks, including PL/DAC references.\n";
 }
 
-
-void ZCU208SignalSourceFPGA::connect(gr::top_block_sptr top_block)
+void ZCU208SignalSourceFPGA::run_dynamic_bit_selection_process()
 {
-    if (top_block)
-        { /* top_block is not null */
-        };
-    DLOG(INFO) << "ZCU208 FPGA source nothing to connect";
+    bool dynamic_bit_selection_active = true;
+
+    while (dynamic_bit_selection_active)
+        {
+            // setting the bit selection to the top bits
+            dynamic_bit_selection_fpga->bit_selection();
+            std::this_thread::sleep_for(std::chrono::milliseconds(GAIN_CONTROL_PERIOD_ms));
+            std::lock_guard<std::mutex> lock(dynamic_bit_selection_mutex);
+            if (enable_dynamic_bit_selection_ == false)
+                {
+                    dynamic_bit_selection_active = false;
+                }
+        }
 }
 
-
-void ZCU208SignalSourceFPGA::disconnect(gr::top_block_sptr top_block)
+void ZCU208SignalSourceFPGA::run_buffer_monitor_process()
 {
-    if (top_block)
-        { /* top_block is not null */
-        };
-    DLOG(INFO) << "ZCU208 FPGA source nothing to disconnect";
+    bool enable_ovf_check_buffer_monitor_active = true;
+
+    std::this_thread::sleep_for(std::chrono::milliseconds(BUFFER_MONITOR_INITIAL_DELAY_ms));
+
+    while (enable_ovf_check_buffer_monitor_active)
+        {
+            if (buffer_monitor_fpga->check_buffer_overflow_and_monitor_buffer_status())
+                {
+                    // If a buffer overflow is detected, the receiver may not function correctly.
+                    // This compromises system reliability and can lead to undefined behavior.
+                    // To prevent further issues, execution is halted.
+                    LOG(FATAL) << "Buffer Overflow Detected – Execution Halted";
+                }
+            std::this_thread::sleep_for(std::chrono::milliseconds(BUFFER_MONITOR_PERIOD_ms));
+            std::lock_guard<std::mutex> lock(buffer_monitor_mutex);
+            if (enable_ovf_check_buffer_monitor_active_ == false)
+                {
+                    enable_ovf_check_buffer_monitor_active = false;
+                }
+        }
 }
 
-
-gr::basic_block_sptr ZCU208SignalSourceFPGA::get_left_block()
+void ZCU208SignalSourceFPGA::delay(unsigned ms)
 {
-    LOG(WARNING) << "Trying to get signal source left block.";
-    return {};
-}
-
-
-gr::basic_block_sptr ZCU208SignalSourceFPGA::get_right_block()
-{
-    return {};
+    std::this_thread::sleep_for(std::chrono::milliseconds(ms));
 }

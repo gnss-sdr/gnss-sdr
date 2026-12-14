@@ -324,9 +324,7 @@ bool Galileo_Fnav_Message::have_new_ephemeris()  // Check if we have a new ephem
             if ((FNAV_IODnav_1 == FNAV_IODnav_2) && (FNAV_IODnav_3 == FNAV_IODnav_4) && (FNAV_IODnav_1 == FNAV_IODnav_3))
                 {
                     DLOG(INFO) << "Ephemeris (1, 2, 3) have been received and belong to the same batch";
-                    flag_ephemeris_1 = false;  // clear the flag
-                    flag_ephemeris_2 = false;  // clear the flag
-                    flag_ephemeris_3 = false;  // clear the flag
+                    // words 2, 3 and 4 serve the next word 1 with the same IODnav
                     flag_ephemeris_page_1 = false;
                     flag_all_ephemeris = true;
                     IOD_ephemeris = FNAV_IODnav_1;

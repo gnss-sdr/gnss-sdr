@@ -17,8 +17,8 @@
  */
 
 #include "gss6450_file_signal_source.h"
-#include "gnss_sdr_flags.h"
 #include "configuration_interface.h"
+#include "gnss_sdr_flags.h"
 #include <algorithm>
 #include <array>
 #include <cmath>

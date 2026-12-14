@@ -16,9 +16,9 @@
  */
 
 #include "fifo_signal_source.h"
-#include "gnss_sdr_flags.h"
 #include "configuration_interface.h"
 #include "fifo_reader.h"
+#include "gnss_sdr_flags.h"
 #include "gnss_sdr_string_literals.h"
 #include <gnuradio/blocks/file_sink.h>
 #include <gnuradio/blocks/file_source.h>

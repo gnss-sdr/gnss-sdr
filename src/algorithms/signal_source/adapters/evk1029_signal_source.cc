@@ -14,9 +14,9 @@
  */
 
 #include "evk1029_signal_source.h"
-#include "gnss_sdr_flags.h"
 #include "configuration_interface.h"
 #include "file_stream_reader.h"
+#include "gnss_sdr_flags.h"
 #include "gnss_sdr_make_unique.h"
 #ifdef EVK1029_SHM_INPUT
 #include "shared_memory_stream_reader.h"

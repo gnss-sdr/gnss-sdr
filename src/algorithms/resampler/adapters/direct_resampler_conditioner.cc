@@ -17,10 +17,10 @@
 
 #include "direct_resampler_conditioner.h"
 #include "configuration_interface.h"
-#include "gnss_sdr_flags.h"
 #include "direct_resampler_conditioner_cb.h"
 #include "direct_resampler_conditioner_cc.h"
 #include "direct_resampler_conditioner_cs.h"
+#include "gnss_sdr_flags.h"
 #include <gnuradio/blocks/file_sink.h>
 #include <volk/volk.h>  // for lv_8sc_t
 #include <cmath>

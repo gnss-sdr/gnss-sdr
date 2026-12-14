@@ -25,7 +25,6 @@
 
 
 #include "gnss_block_factory.h"
-#include "gnss_sdr_flags.h"
 #include "acquisition_interface.h"
 #include "array_signal_conditioner.h"
 #include "beamformer_filter.h"
@@ -48,6 +47,7 @@
 #include "galileo_telemetry_decoder_gs.h"
 #include "glonass_gnav_telemetry_decoder_gs.h"
 #include "gnss_block_interface.h"
+#include "gnss_sdr_flags.h"
 #include "gnss_sdr_make_unique.h"
 #include "gnss_sdr_string_literals.h"
 #include "gps_l1_ca_gaussian_tracking.h"

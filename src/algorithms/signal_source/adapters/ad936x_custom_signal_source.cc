@@ -16,6 +16,7 @@
 
 
 #include "ad936x_custom_signal_source.h"
+#include "gnss_sdr_flags.h"
 #include "configuration_interface.h"
 #include "gnss_frequencies.h"
 #include "gnss_sdr_string_literals.h"
@@ -44,7 +45,7 @@ Ad936xCustomSignalSource::Ad936xCustomSignalSource(const ConfigurationInterface*
       item_type_(configuration->property(role + ".item_type", std::string("gr_complex"))),
       samples_(configuration->property(role + ".samples", int64_t(0))),
       dump_(configuration->property(role + ".dump", false)),
-      dump_filename_(configuration->property(role + ".dump_filename", std::string("./data/signal_source.dat"))),
+      dump_filename_(resolve_log_dir_path(configuration->property(role + ".dump_filename", std::string("./data/signal_source.dat")))),
       pluto_uri_(configuration->property(role + ".pluto_uri", std::string("local"))),
       board_type_(configuration->property(role + ".board_type", std::string("single_ad9361"))),
       sample_rate_(configuration->property(role + ".sampling_frequency", 4.0e6)),

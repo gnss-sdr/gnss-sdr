@@ -16,6 +16,7 @@
  */
 
 #include "fifo_signal_source.h"
+#include "gnss_sdr_flags.h"
 #include "configuration_interface.h"
 #include "fifo_reader.h"
 #include "gnss_sdr_string_literals.h"
@@ -38,7 +39,7 @@ FifoSignalSource::FifoSignalSource(ConfigurationInterface const* configuration,
       fifo_reader_(FifoReader::make(configuration->property(role + ".filename", "./example_capture.dat"s),
           configuration->property(role + ".sample_type", "ishort"s), queue)),
       dump_(configuration->property(role + ".dump", false)),
-      dump_filename_(configuration->property(role + ".dump_filename", "./data/signal_source.dat"s))
+      dump_filename_(resolve_log_dir_path(configuration->property(role + ".dump_filename", "./data/signal_source.dat"s)))
 {
     if (dump_)
         {

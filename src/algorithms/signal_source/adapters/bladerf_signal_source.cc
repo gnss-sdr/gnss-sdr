@@ -16,6 +16,7 @@
  */
 
 #include "bladerf_signal_source.h"
+#include "gnss_sdr_flags.h"
 #include "configuration_interface.h"
 #include "gnss_frequencies.h"
 #include "gnss_sdr_string_literals.h"
@@ -39,7 +40,7 @@ BladerfSignalSource::BladerfSignalSource(const ConfigurationInterface* configura
     Concurrent_Queue<pmt::pmt_t>* queue)
     : SignalSourceBase(configuration, role, "Bladerf_Signal_Source"s),
       item_type_(configuration->property(role + ".item_type", std::string("gr_complex"))),
-      dump_filename_(configuration->property(role + ".dump_filename", std::string("./data/signal_source.dat"))),
+      dump_filename_(resolve_log_dir_path(configuration->property(role + ".dump_filename", std::string("./data/signal_source.dat")))),
       bladerf_args_(configuration->property(role + ".bladerf_args", std::string())),
       device_serial_(configuration->property(role + ".device_serial", std::string())),
       sample_rate_(configuration->property(role + ".sampling_frequency", 2.0e6)),

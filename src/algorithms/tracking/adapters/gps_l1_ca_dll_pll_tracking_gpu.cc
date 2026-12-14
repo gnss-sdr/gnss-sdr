@@ -68,7 +68,7 @@ GpsL1CaDllPllTrackingGPU::GpsL1CaDllPllTrackingGPU(
 
     early_late_space_chips = configuration->property(role + ".early_late_space_chips", 0.5);
     const std::string default_dump_filename("./track_ch");
-    dump_filename = configuration->property(role + ".dump_filename", default_dump_filename);
+    dump_filename = resolve_log_dir_path(configuration->property(role + ".dump_filename", default_dump_filename));
     vector_length = std::round(fs_in / (GPS_L1_CA_CODE_RATE_CPS / GPS_L1_CA_CODE_LENGTH_CHIPS));
 
     // ################# MAKE TRACKING GNURadio object ###################

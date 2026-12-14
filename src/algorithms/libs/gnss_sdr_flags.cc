@@ -20,6 +20,22 @@
 #include "gnss_sdr_filesystem.h"
 #include <iostream>
 
+std::string resolve_log_dir_path(const std::string& filename)
+{
+    const fs::path output_path(filename);
+    if (filename.empty() || output_path.is_absolute())
+        {
+            return filename;
+        }
+
+#if USE_GLOG_AND_GFLAGS
+    const std::string& log_directory = FLAGS_log_dir;
+#else
+    const std::string log_directory = absl::GetFlag(FLAGS_log_dir);
+#endif
+    return log_directory.empty() ? filename : (fs::path(log_directory) / output_path).string();
+}
+
 #if USE_GLOG_AND_GFLAGS
 DEFINE_string(c, "-", "Path to the configuration file (if set, overrides --config_file).");
 

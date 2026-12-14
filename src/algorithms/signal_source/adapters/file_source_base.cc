@@ -51,7 +51,7 @@ FileSourceBase::FileSourceBase(ConfigurationInterface const* configuration, std:
       queue_(queue),
       role_(role),
       filename_(configuration->property(role_ + ".filename"s, "./example_capture.dat"s)),
-      dump_filename_(configuration->property(role_ + ".dump_filename"s, "./my_capture.dat"s)),
+      dump_filename_(resolve_log_dir_path(configuration->property(role_ + ".dump_filename"s, "./my_capture.dat"s))),
       item_type_(configuration->property(role_ + ".item_type"s, std::move(default_item_type))),
       item_size_(0),
       header_size_(configuration->property(role_ + ".header_size"s, uint64_t(0))),

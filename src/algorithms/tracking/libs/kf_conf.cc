@@ -105,7 +105,7 @@ void Kf_Conf::SetFromConfiguration(const ConfigurationInterface *configuration,
     fs_in = configuration->property("GNSS-SDR.internal_fs_sps", fs_in_deprecated);
     high_dyn = configuration->property(role + ".high_dyn", high_dyn);
     dump = configuration->property(role + ".dump", dump);
-    dump_filename = configuration->property(role + ".dump_filename", dump_filename);
+    dump_filename = resolve_log_dir_path(configuration->property(role + ".dump_filename", dump_filename));
     dump_mat = configuration->property(role + ".dump_mat", dump_mat);
     dump_every_code_period = configuration->property(role + ".dump_every_code_period", dump_every_code_period);
     keep_phase_at_secondary_lock = configuration->property(role + ".keep_phase_at_secondary_lock", keep_phase_at_secondary_lock);

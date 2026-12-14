@@ -218,7 +218,7 @@ class Gps_Ephemeris;
  *  .nmea_output_enabled - (.output_enabled)
  *  .rtcm_output_enabled - (false)
 
- *  .output_path - directory to which output files are written (".")
+ *  .output_path - directory to which output files are written (uses --log_dir, or "." if it is unset)
  *  .rinex_output_path - (.output_path)
  *  .gpx_output_path - (.output_path)
  *  .geojson_output_path - (.output_path)

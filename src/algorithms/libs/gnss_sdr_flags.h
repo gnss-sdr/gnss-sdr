@@ -32,6 +32,11 @@
 #include <vector>
 #endif
 
+/*!
+ * \brief Resolves a relative output filename beneath the --log_dir directory.
+ */
+std::string resolve_log_dir_path(const std::string& filename);
+
 
 /** \addtogroup Algorithms_Library
  * \{ */

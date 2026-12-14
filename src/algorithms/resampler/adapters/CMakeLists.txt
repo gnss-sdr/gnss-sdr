@@ -38,6 +38,7 @@ target_link_libraries(resampler_adapters
     PUBLIC
         resampler_gr_blocks
     PRIVATE
+        gnss_sdr_flags
         Volk::volk
 )
 

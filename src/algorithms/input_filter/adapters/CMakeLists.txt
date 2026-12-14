@@ -47,6 +47,7 @@ target_link_libraries(input_filter_adapters
         algorithms_libs
         input_filter_gr_blocks
     PRIVATE
+        gnss_sdr_flags
         Volk::volk
 )
 

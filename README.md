@@ -1069,9 +1069,12 @@ Git commands `fetch` and `merge`, as described in our
    current status in text mode, directly to the terminal window. If all goes
    well, and GNSS-SDR is able to successfully track and decode at least 4
    satellites, you will get PVT fixes. The program will write .kml, .geojson and
-   RINEX files in the folder from which `gnss-sdr` was run. In addition to the
-   console output, GNSS-SDR also writes log files at /tmp/ (configurable with
-   the commandline flag `./gnss-sdr --log_dir=/path/to/log`).
+   RINEX files in the folder from which `gnss-sdr` was run. Passing
+   `./gnss-sdr --log_dir=/path/to/log` writes both log files and default PVT
+   output files there. Relative acquisition, tracking, observables, telemetry,
+   PVT, and signal-source dump filenames, flowgraph exports, and assisted-GNSS
+   XML cache files also use that directory; use an absolute configured path to
+   override it.
 
 For more information, check out our
 [quick start guide](https://gnss-sdr.org/quick-start-guide/).

@@ -16,6 +16,7 @@
  */
 
 #include "plutosdr_signal_source.h"
+#include "gnss_sdr_flags.h"
 #include "GPS_L1_CA.h"
 #include "configuration_interface.h"
 #include "gnss_sdr_string_literals.h"
@@ -37,7 +38,7 @@ PlutosdrSignalSource::PlutosdrSignalSource(const ConfigurationInterface* configu
     const std::string& role, unsigned int in_stream, unsigned int out_stream,
     Concurrent_Queue<pmt::pmt_t>* queue)
     : SignalSourceBase(configuration, role, "Plutosdr_Signal_Source"s),
-      dump_filename_(configuration->property(role + ".dump_filename", std::string("./data/signal_source.dat"))),
+      dump_filename_(resolve_log_dir_path(configuration->property(role + ".dump_filename", std::string("./data/signal_source.dat")))),
       uri_(configuration->property(role + ".device_address", std::string("192.168.2.1"))),
       gain_mode_(configuration->property(role + ".gain_mode", default_gain_mode)),
       filter_file_(configuration->property(role + ".filter_file", std::string(""))),

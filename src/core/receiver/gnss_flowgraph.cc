@@ -545,7 +545,7 @@ void GNSSFlowgraph::connect()
     LOG(INFO) << "Flowgraph connected";
     if (configuration_->property("GNSS-SDR.dump_flowgraph", false))
         {
-            const auto dump_file = configuration_->property("GNSS-SDR.flowgraph_dump_filename", std::string("flowgraph.dot"));
+            const auto dump_file = resolve_log_dir_path(configuration_->property("GNSS-SDR.flowgraph_dump_filename", std::string("flowgraph.dot")));
             std::ofstream file(dump_file);
             file << gr::dot_graph(top_block_);
             file.close();

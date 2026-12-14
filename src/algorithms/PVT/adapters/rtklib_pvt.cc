@@ -44,6 +44,7 @@
 #if USE_GLOG_AND_GFLAGS
 #include <glog/logging.h>
 #else
+#include <absl/flags/flag.h>
 #include <absl/log/log.h>
 #endif
 #if USE_STD_COMMON_FACTOR
@@ -141,7 +142,7 @@ Rtklib_Pvt::Rtklib_Pvt(const ConfigurationInterface* configuration,
     const std::string default_rtcm_dump_devname("/dev/pts/1");
     DLOG(INFO) << "role " << role;
     pvt_output_parameters.dump = configuration->property(role + ".dump", false);
-    pvt_output_parameters.dump_filename = configuration->property(role + ".dump_filename", default_dump_filename);
+    pvt_output_parameters.dump_filename = resolve_log_dir_path(configuration->property(role + ".dump_filename", default_dump_filename));
     pvt_output_parameters.dump_mat = configuration->property(role + ".dump_mat", true);
 
     pvt_output_parameters.rtk_trace_level = configuration->property(role + ".rtk_trace_level"s, 0);
@@ -173,7 +174,7 @@ Rtklib_Pvt::Rtklib_Pvt(const ConfigurationInterface* configuration,
 
     // NMEA Printer settings
     pvt_output_parameters.flag_nmea_tty_port = configuration->property(role + ".flag_nmea_tty_port", false);
-    pvt_output_parameters.nmea_dump_filename = configuration->property(role + ".nmea_dump_filename", default_nmea_dump_filename);
+    pvt_output_parameters.nmea_dump_filename = resolve_log_dir_path(configuration->property(role + ".nmea_dump_filename", default_nmea_dump_filename));
     pvt_output_parameters.nmea_dump_devname = configuration->property(role + ".nmea_dump_devname", default_nmea_dump_devname);
 
     // RINEX version
@@ -906,7 +907,10 @@ Rtklib_Pvt::Rtklib_Pvt(const ConfigurationInterface* configuration,
     pvt_output_parameters.rtcm_output_file_enabled = configuration->property(role + ".rtcm_output_file_enabled", false);
     pvt_output_parameters.has_csv_output_enabled = configuration->property(role + ".has_csv_output_enabled", false);
 
-    const std::string default_output_path = configuration->property(role + ".output_path", std::string("."));
+    const std::string output_path_property = role + ".output_path";
+    const std::string default_output_path = configuration->is_present(output_path_property)
+                                                ? configuration->property(output_path_property, std::string())
+                                                : resolve_log_dir_path(".");
     pvt_output_parameters.output_path = default_output_path;
     pvt_output_parameters.rinex_output_path = configuration->property(role + ".rinex_output_path", default_output_path);
     pvt_output_parameters.gpx_output_path = configuration->property(role + ".gpx_output_path", default_output_path);
@@ -943,7 +947,7 @@ Rtklib_Pvt::Rtklib_Pvt(const ConfigurationInterface* configuration,
 
     // Source timetag
     pvt_output_parameters.log_source_timetag = configuration->property(role + ".log_timetag", pvt_output_parameters.log_source_timetag);
-    pvt_output_parameters.log_source_timetag_file = configuration->property(role + ".log_source_timetag_file", pvt_output_parameters.log_source_timetag_file);
+    pvt_output_parameters.log_source_timetag_file = resolve_log_dir_path(configuration->property(role + ".log_source_timetag_file", pvt_output_parameters.log_source_timetag_file));
 
     // Use E6 for PVT
     pvt_output_parameters.use_e6_for_pvt = configuration->property(role + ".use_e6_for_pvt", pvt_output_parameters.use_e6_for_pvt);

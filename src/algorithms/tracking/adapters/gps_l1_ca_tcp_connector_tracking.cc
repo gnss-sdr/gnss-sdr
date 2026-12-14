@@ -24,6 +24,7 @@
 #include "gps_l1_ca_tcp_connector_tracking.h"
 #include "GPS_L1_CA.h"
 #include "configuration_interface.h"
+#include "gnss_sdr_flags.h"
 #include <utility>
 
 #if USE_GLOG_AND_GFLAGS
@@ -53,7 +54,7 @@ GpsL1CaTcpConnectorTracking::GpsL1CaTcpConnectorTracking(
     float early_late_space_chips = configuration->property(role_ + ".early_late_space_chips", static_cast<float>(0.5));
     size_t port_ch0 = configuration->property(role_ + ".port_ch0", 2060);
     const std::string default_dump_filename("./track_ch");
-    std::string dump_filename = configuration->property(role_ + ".dump_filename", default_dump_filename);
+    std::string dump_filename = resolve_log_dir_path(configuration->property(role_ + ".dump_filename", default_dump_filename));
     const auto vector_length = static_cast<int>(std::round(fs_in / (GPS_L1_CA_CODE_RATE_CPS / GPS_L1_CA_CODE_LENGTH_CHIPS)));
 
     // ################# MAKE TRACKING GNURadio object ###################

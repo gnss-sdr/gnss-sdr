@@ -51,6 +51,7 @@ target_link_libraries(telemetry_decoder_libs
     PRIVATE
         Volkgnsssdr::volkgnsssdr
         algorithms_libs
+        gnss_sdr_flags
         Matio::matio
 )
 

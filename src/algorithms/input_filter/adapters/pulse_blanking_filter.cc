@@ -18,6 +18,7 @@
 
 #include "pulse_blanking_filter.h"
 #include "configuration_interface.h"
+#include "gnss_sdr_flags.h"
 #include <boost/lexical_cast.hpp>
 #include <gnuradio/filter/firdes.h>
 #include <cmath>
@@ -52,7 +53,7 @@ PulseBlankingFilter::PulseBlankingFilter(const ConfigurationInterface* configura
     const double if_aux = configuration->property(role_ + ".if", default_if);
     const double if_ = configuration->property(role_ + ".IF", if_aux);
 
-    dump_filename_ = configuration->property(role_ + ".dump_filename", default_dump_filename);
+    dump_filename_ = resolve_log_dir_path(configuration->property(role_ + ".dump_filename", default_dump_filename));
     item_type_ = configuration->property(role_ + ".item_type", default_item_type);
     dump_ = configuration->property(role_ + ".dump", false);
 

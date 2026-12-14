@@ -62,7 +62,7 @@ void Dll_Pll_Conf_Fpga::SetFromConfiguration(const ConfigurationInterface *confi
     dump_mat = configuration->property(role + ".dump_mat", dump_mat);
     dump_every_code_period = configuration->property(role + ".dump_every_code_period", dump_every_code_period);
     keep_phase_at_secondary_lock = configuration->property(role + ".keep_phase_at_secondary_lock", keep_phase_at_secondary_lock);
-    dump_filename = configuration->property(role + ".dump_filename", dump_filename);
+    dump_filename = resolve_log_dir_path(configuration->property(role + ".dump_filename", dump_filename));
     enable_fll_pull_in = configuration->property(role + ".enable_fll_pull_in", enable_fll_pull_in);
     enable_fll_steady_state = configuration->property(role + ".enable_fll_steady_state", enable_fll_steady_state);
     pull_in_time_s = configuration->property(role + ".pull_in_time_s", pull_in_time_s);

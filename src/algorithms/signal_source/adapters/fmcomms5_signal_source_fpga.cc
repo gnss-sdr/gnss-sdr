@@ -201,7 +201,7 @@ Fmcomms5SignalSourceFPGA::Fmcomms5SignalSourceFPGA(const ConfigurationInterface 
             return;
         }
 
-    std::string dump_filename = configuration->property(role + ".dump_filename", DEFAULT_NUM_FILENAME);
+    std::string dump_filename = resolve_log_dir_path(configuration->property(role + ".dump_filename", DEFAULT_NUM_FILENAME));
 
     buffer_monitor_fpga = std::make_shared<Fpga_buffer_monitor>(num_freq_bands, dump_, dump_filename);
     thread_buffer_monitor = std::thread([&] { run_buffer_monitor_process(); });

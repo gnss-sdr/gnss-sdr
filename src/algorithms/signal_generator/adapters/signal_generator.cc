@@ -18,6 +18,7 @@
 
 #include "signal_generator.h"
 #include "configuration_interface.h"
+#include "gnss_sdr_flags.h"
 #include <cstdint>
 #include <utility>
 
@@ -41,7 +42,7 @@ SignalGenerator::SignalGenerator(const ConfigurationInterface* configuration,
     const std::string default_signal("1C");
 
     item_type_ = configuration->property(role + ".item_type", default_item_type);
-    dump_filename_ = configuration->property(role + ".dump_filename", default_dump_file);
+    dump_filename_ = resolve_log_dir_path(configuration->property(role + ".dump_filename", default_dump_file));
 
     const unsigned int fs_in = configuration->property("SignalSource.fs_hz", static_cast<unsigned>(4e6));
     const bool data_flag = configuration->property("SignalSource.data_flag", false);

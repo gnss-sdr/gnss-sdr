@@ -28,6 +28,7 @@ target_link_libraries(signal_generator_adapters
         signal_generator_gr_blocks
     PRIVATE
         core_system_parameters
+        gnss_sdr_flags
 )
 
 if(ENABLE_GLOG_AND_GFLAGS)

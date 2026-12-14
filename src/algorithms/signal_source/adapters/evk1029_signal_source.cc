@@ -14,6 +14,7 @@
  */
 
 #include "evk1029_signal_source.h"
+#include "gnss_sdr_flags.h"
 #include "configuration_interface.h"
 #include "file_stream_reader.h"
 #include "gnss_sdr_make_unique.h"
@@ -114,7 +115,7 @@ Evk1029SignalSource::Evk1029SignalSource(
     unsigned int out_stream,
     Concurrent_Queue<pmt::pmt_t>* queue)
     : SignalSourceBase(configuration, role, "EVK1029_Signal_Source"s),
-      dump_filename_(configuration->property(role + ".dump_filename"s, "./evk1029_signal_source.dat"s)),
+      dump_filename_(resolve_log_dir_path(configuration->property(role + ".dump_filename"s, "./evk1029_signal_source.dat"s))),
       dump_(configuration->property(role + ".dump"s, false)),
       item_size_(sizeof(int8_t)),
       rf_channels_(static_cast<unsigned int>(getRfChannels())),

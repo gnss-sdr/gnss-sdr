@@ -16,6 +16,7 @@
  */
 
 #include "soapysdr_signal_source.h"
+#include "gnss_sdr_flags.h"
 #include "configuration_interface.h"
 #include "gnss_frequencies.h"
 #include "gnss_sdr_string_literals.h"
@@ -127,7 +128,7 @@ SoapysdrSignalSource::SoapysdrSignalSource(const ConfigurationInterface* configu
             channel_conf.iq_balance_mode = automatic_mode(configuration, channel_key(configuration, role, "auto_iq_balance", i));
             conf.channels.push_back(channel_conf);
 
-            dump_filename_.push_back(configuration->property(numbered_name(role + ".dump_filename", channel_number, ""), numbered_name("./data/signal_source", channel_number, ".dat")));
+            dump_filename_.push_back(resolve_log_dir_path(configuration->property(numbered_name(role + ".dump_filename", channel_number, ""), numbered_name("./data/signal_source", channel_number, ".dat"))));
         }
 
     soapysdr_source_ = soapysdr_make_source_sptr(conf, queue);

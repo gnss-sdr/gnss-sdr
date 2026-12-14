@@ -17,6 +17,7 @@
 
 #include "fir_filter.h"
 #include "configuration_interface.h"
+#include "gnss_sdr_flags.h"
 #include <gnuradio/filter/pm_remez.h>
 #include <volk/volk.h>
 #include <utility>
@@ -160,7 +161,7 @@ void FirFilter::init()
     output_item_type_ = config_->property(role_ + ".output_item_type", default_output_item_type);
     taps_item_type_ = config_->property(role_ + ".taps_item_type", default_taps_item_type);
     dump_ = config_->property(role_ + ".dump", false);
-    dump_filename_ = config_->property(role_ + ".dump_filename", default_dump_filename);
+    dump_filename_ = resolve_log_dir_path(config_->property(role_ + ".dump_filename", default_dump_filename));
 
     std::vector<double> bands;
     std::vector<double> ampl;

@@ -16,6 +16,7 @@
 
 #include "cshort_to_grcomplex.h"
 #include "configuration_interface.h"
+#include "gnss_sdr_flags.h"
 #include <utility>
 #if USE_GLOG_AND_GFLAGS
 #include <glog/logging.h>
@@ -36,7 +37,7 @@ CshortToGrComplex::CshortToGrComplex(const ConfigurationInterface* configuration
 
     DLOG(INFO) << "role " << role_;
 
-    dump_filename_ = configuration->property(role_ + ".dump_filename", default_dump_filename);
+    dump_filename_ = resolve_log_dir_path(configuration->property(role_ + ".dump_filename", default_dump_filename));
     cshort_to_gr_complex_ = make_cshort_to_gr_complex();
 
     DLOG(INFO) << "data_type_adapter_(" << cshort_to_gr_complex_->unique_id() << ")";

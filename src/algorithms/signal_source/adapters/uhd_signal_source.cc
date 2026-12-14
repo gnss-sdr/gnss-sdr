@@ -15,6 +15,7 @@
  */
 
 #include "uhd_signal_source.h"
+#include "gnss_sdr_flags.h"
 #include "GPS_L1_CA.h"
 #include "configuration_interface.h"
 #include "gnss_sdr_create_directory.h"
@@ -91,7 +92,7 @@ UhdSignalSource::UhdSignalSource(const ConfigurationInterface* configuration,
             samples_.push_back(configuration->property(role + ".samples", 0));
             bool dump_source = configuration->property(role + ".dump", false);
             dump_.push_back(dump_source);
-            std::string dump_source_filename = configuration->property(role + ".dump_filename", default_dump_file);
+            std::string dump_source_filename = resolve_log_dir_path(configuration->property(role + ".dump_filename", default_dump_file));
             dump_filename_.push_back(dump_source_filename);
             if (dump_source)
                 {
@@ -119,7 +120,7 @@ UhdSignalSource::UhdSignalSource(const ConfigurationInterface* configuration,
                     samples_.push_back(configuration->property(role + ".samples" + std::to_string(i), 0));
                     bool dump_source = configuration->property(role + ".dump" + std::to_string(i), false);
                     dump_.push_back(dump_source);
-                    std::string dump_source_filename = configuration->property(role + ".dump_filename" + std::to_string(i), "./data/signal_source"s + std::to_string(i) + ".dat"s);
+                    std::string dump_source_filename = resolve_log_dir_path(configuration->property(role + ".dump_filename" + std::to_string(i), "./data/signal_source"s + std::to_string(i) + ".dat"s));
                     dump_filename_.push_back(dump_source_filename);
                     if (dump_source)
                         {

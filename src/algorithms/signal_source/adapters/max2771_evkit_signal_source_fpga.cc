@@ -167,7 +167,7 @@ MAX2771EVKITSignalSourceFPGA::MAX2771EVKITSignalSourceFPGA(const ConfigurationIn
 
     // configure buffer monitor
 
-    std::string dump_filename = configuration->property(role + ".dump_filename", DEFAULT_BUFF_MON_FILENAME);
+    std::string dump_filename = resolve_log_dir_path(configuration->property(role + ".dump_filename", DEFAULT_BUFF_MON_FILENAME));
 
     buffer_monitor_fpga = std::make_shared<Fpga_buffer_monitor>(DEFAULT_NUM_FREQ_BANDS, dump_, dump_filename);
     thread_buffer_monitor = std::thread([&] { run_buffer_monitor_process(); });

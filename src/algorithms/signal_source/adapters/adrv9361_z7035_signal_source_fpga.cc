@@ -242,7 +242,7 @@ Adrv9361z7035SignalSourceFPGA::Adrv9361z7035SignalSourceFPGA(const Configuration
                 }
         }
 
-    std::string dump_filename = configuration->property(role + ".dump_filename", DEFAULT_DUMP_FILENAME);
+    std::string dump_filename = resolve_log_dir_path(configuration->property(role + ".dump_filename", DEFAULT_DUMP_FILENAME));
 
     buffer_monitor_fpga = std::make_shared<Fpga_buffer_monitor>(num_freq_bands, dump_, dump_filename);
     thread_buffer_monitor = std::thread([&] { run_buffer_monitor_process(); });

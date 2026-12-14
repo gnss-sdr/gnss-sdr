@@ -46,6 +46,7 @@ target_link_libraries(acquisition_libs
         Gnuradio::runtime
     PRIVATE
         algorithms_libs
+        gnss_sdr_flags
 )
 
 if(ENABLE_GLOG_AND_GFLAGS)

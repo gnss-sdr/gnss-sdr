@@ -16,6 +16,7 @@
  */
 
 #include "osmosdr_signal_source.h"
+#include "gnss_sdr_flags.h"
 #include "GPS_L1_CA.h"
 #include "configuration_interface.h"
 #include "gnss_sdr_string_literals.h"
@@ -41,7 +42,7 @@ OsmosdrSignalSource::OsmosdrSignalSource(const ConfigurationInterface* configura
     Concurrent_Queue<pmt::pmt_t>* queue)
     : SignalSourceBase(configuration, role, "Osmosdr_Signal_Source"s),
       item_type_(configuration->property(role + ".item_type", std::string("gr_complex"))),
-      dump_filename_(configuration->property(role + ".dump_filename", std::string("./data/signal_source.dat"))),
+      dump_filename_(resolve_log_dir_path(configuration->property(role + ".dump_filename", std::string("./data/signal_source.dat")))),
       osmosdr_args_(configuration->property(role + ".osmosdr_args", std::string())),
       antenna_(configuration->property(role + ".antenna", std::string())),
       sample_rate_(configuration->property(role + ".sampling_frequency", 2.0e6)),

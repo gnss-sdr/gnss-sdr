@@ -15,6 +15,7 @@
  */
 
 #include "pocket_sdr_signal_source.h"
+#include "gnss_sdr_flags.h"
 #include "configuration_interface.h"
 #include "gnss_frequencies.h"
 #include "gnss_sdr_string_literals.h"
@@ -40,7 +41,7 @@ PocketSdrSignalSource::PocketSdrSignalSource(const ConfigurationInterface* confi
     Concurrent_Queue<pmt::pmt_t>* queue)
     : SignalSourceBase(configuration, role, "Pocket_SDR_Signal_Source"s),
       item_type_(configuration->property(role + ".item_type", std::string("gr_complex"))),
-      dump_filename_(configuration->property(role + ".dump_filename", std::string("./data/signal_source.dat"))),
+      dump_filename_(resolve_log_dir_path(configuration->property(role + ".dump_filename", std::string("./data/signal_source.dat")))),
       conf_file_(configuration->property(role + ".conf_file", std::string())),
       sampling_frequency_(configuration->property(role + ".sampling_frequency", 0.0)),
       freq_(configuration->property(role + ".freq", FREQ1)),

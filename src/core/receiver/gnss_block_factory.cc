@@ -25,6 +25,7 @@
 
 
 #include "gnss_block_factory.h"
+#include "gnss_sdr_flags.h"
 #include "acquisition_interface.h"
 #include "array_signal_conditioner.h"
 #include "beamformer_filter.h"
@@ -770,7 +771,7 @@ std::unique_ptr<TelemetryDecoderInterface> get_tlm_block(
         {
             telemetry = sbas_l1_make_telemetry_decoder_gs(
                 configuration != nullptr ? configuration->property(role + ".dump", false) : false,
-                configuration != nullptr ? configuration->property(role + ".dump_filename", std::string()) : std::string());
+                configuration != nullptr ? resolve_log_dir_path(configuration->property(role + ".dump_filename", std::string())) : std::string());
         }
     else if (implementation == "Galileo_E5a_Telemetry_Decoder")
         {

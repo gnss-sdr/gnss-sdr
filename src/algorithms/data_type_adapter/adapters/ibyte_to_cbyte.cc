@@ -17,6 +17,7 @@
 
 #include "ibyte_to_cbyte.h"
 #include "configuration_interface.h"
+#include "gnss_sdr_flags.h"
 #include <volk/volk.h>
 #include <utility>
 
@@ -43,7 +44,7 @@ IbyteToCbyte::IbyteToCbyte(const ConfigurationInterface* configuration,
     DLOG(INFO) << "role " << role_;
 
     input_item_type_ = configuration->property(role_ + ".input_item_type", default_input_item_type);
-    dump_filename_ = configuration->property(role_ + ".dump_filename", default_dump_filename);
+    dump_filename_ = resolve_log_dir_path(configuration->property(role_ + ".dump_filename", default_dump_filename));
 
     ibyte_to_cbyte_ = make_interleaved_byte_to_complex_byte();
 

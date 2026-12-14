@@ -15,6 +15,7 @@
  */
 
 #include "zmq_signal_source.h"
+#include "gnss_sdr_flags.h"
 #include "configuration_interface.h"
 #include "gnss_sdr_string_literals.h"
 #include <exception>
@@ -36,7 +37,7 @@ ZmqSignalSource::ZmqSignalSource(const ConfigurationInterface* configuration,
     Concurrent_Queue<pmt::pmt_t>* /* queue [[maybe_unused]] */)
     : SignalSourceBase(configuration, role, "ZMQ_Signal_Source"s),
       d_item_size(decode_item_type(configuration->property(role + ".item_type", "gr_complex"s), nullptr, true)),
-      d_dump_filename(configuration->property(role + ".dump_filename", "data/zmq_dump.dat"s)),
+      d_dump_filename(resolve_log_dir_path(configuration->property(role + ".dump_filename", "data/zmq_dump.dat"s))),
       d_dump(configuration->property(role + ".dump", false))
 {
     auto vlen = configuration->property(role + ".vlen"s, 1);

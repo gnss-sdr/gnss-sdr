@@ -17,6 +17,7 @@
  */
 
 #include "gss6450_file_signal_source.h"
+#include "gnss_sdr_flags.h"
 #include "configuration_interface.h"
 #include <algorithm>
 #include <array>
@@ -65,7 +66,7 @@ GSS6450FileSignalSource::GSS6450FileSignalSource(const ConfigurationInterface* c
     const std::string default_filename("./my_capture.dat");
     const std::string default_dump_filename("./my_capture_dump.dat");
     filename_ = configuration->property(role + ".filename", default_filename);
-    dump_filename_ = configuration->property(role + ".dump_filename", default_dump_filename);
+    dump_filename_ = resolve_log_dir_path(configuration->property(role + ".dump_filename", default_dump_filename));
 
     const auto detected_layout = detect_gss6450_layout(filename_);
     gss6425_compatible_ = configuration->property(role + ".gss6425_compatible",

@@ -16,6 +16,7 @@
  */
 
 #include "acq_conf.h"
+#include "gnss_sdr_flags.h"
 #include "item_type_helpers.h"
 #include <cmath>
 
@@ -46,7 +47,7 @@ void Acq_Conf::SetFromConfiguration(const ConfigurationInterface *configuration,
     dump = configuration->property(role + ".dump", dump);
     dump_channel = configuration->property(role + ".dump_channel", dump_channel);
     blocking = configuration->property(role + ".blocking", blocking);
-    dump_filename = configuration->property(role + ".dump_filename", dump_filename);
+    dump_filename = resolve_log_dir_path(configuration->property(role + ".dump_filename", dump_filename));
 
     use_automatic_resampler = configuration->property("GNSS-SDR.use_acquisition_resampler", use_automatic_resampler);
 

@@ -110,9 +110,9 @@ ZCU208SignalSourceFPGA::ZCU208SignalSourceFPGA(const ConfigurationInterface* con
             setup_clk104_bridge();
             std::cout << "Programming LMK (SS1)...\n";
             for (auto w : plan.lmk_registers) write_register(0x02, w);
-            delay(2000);  // Settle PLL1/PLL2. A delay does NOT prove lock.
             select_lmk_readback();
             verify_registers(plan.lmk_registers, true);
+            wait_for_lmk_lock();
             select_mux_input(0);  // ADC MUXOUT
             // Keep MUXOUT on SPI until verification finishes. Restore lock
             // indication without triggering another VCO calibration.
@@ -130,8 +130,8 @@ ZCU208SignalSourceFPGA::ZCU208SignalSourceFPGA(const ConfigurationInterface* con
                             // Extra time after reset and between the two final FCAL writes.
                             if (i == 0 || i == 1 || plan.lmx_registers[i] >> 16 == 0) delay(10);
                         }
-                    delay(200);
                     verify_registers(plan.lmx_registers, false);
+                    wait_for_lmx_lock();
                 }
             catch (...)
                 {
@@ -146,8 +146,8 @@ ZCU208SignalSourceFPGA::ZCU208SignalSourceFPGA(const ConfigurationInterface* con
                     throw;
                 }
             write_register(0x08, final_r0);
-            std::cout << "CLK104 register readback passed. PLL lock and frequency are NOT automatically verified.\n"
-                         "Check DS1 (LMK) and DS2 (ADC LMX), and measure output before ADC acquisition.\n";
+            std::cout << "CLK104 register verification passed. LMK PLL1, LMK PLL2 and ADC LMX report lock.\n"
+                         "Output frequency has not been measured.\n";
         }
     catch (const std::exception& e)
         {
@@ -568,6 +568,97 @@ void ZCU208SignalSourceFPGA::verify_registers(const std::vector<uint32_t>& words
                           << expected << ", read 0x" << (actual & mask);
                     throw std::runtime_error(error.str());
                 }
+        }
+}
+
+void ZCU208SignalSourceFPGA::wait_for_lmk_lock()
+{
+    // TI LMK04828 tables 81-82: bit 1 is live lock, bit 2 is sticky loss.
+    // For valid PLL2 readback, route PLL2 DLD (mux code 2) to STATUS_LD2.
+    // STATUS_LD1 must remain available for SPI readback.
+    constexpr uint16_t LOCK_MASK = 0x02;
+    const auto saved = read_register(true, 0x16e);
+    const auto pll2_output = (2u << 3) | (saved & 0x07u);
+    try
+        {
+            write_register(0x02, 0x016e00u | pll2_output);
+            if (read_register(true, 0x16e) != pll2_output)
+                throw std::runtime_error("Cannot select LMK04828 PLL2 lock indication on STATUS_LD2");
+
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+            unsigned consecutive = 0;
+            while (true)
+                {
+                    const auto pll1 = read_register(true, 0x182);
+                    const auto pll2 = read_register(true, 0x183);
+                    const bool locked = (pll1 & LOCK_MASK) && (pll2 & LOCK_MASK);
+                    consecutive = locked ? consecutive + 1 : 0;
+                    if (consecutive == 2) break;
+                    if (std::chrono::steady_clock::now() >= deadline)
+                        {
+                            std::ostringstream error;
+                            error << "LMK04828 lock timeout after 5 s, PLL1 (0x182)=0x" << std::hex
+                                  << pll1 << ", PLL2 (0x183)=0x" << pll2 << " (bit 1 indicates lock)";
+                            // TI tables 83 and 85. LOS bits are invalid with the bipolar input profile.
+                            try
+                                {
+                                    const auto selection = read_register(true, 0x184);
+                                    const auto holdover = read_register(true, 0x188);
+                                    const auto inputs = read_register(true, 0x146);
+                                    const auto mode = read_register(true, 0x147);
+                                    error << ", 0x146=0x" << inputs << ", 0x147=0x" << mode
+                                          << ", 0x184=0x" << selection << ", 0x188=0x" << holdover
+                                          << ", requested CLKin" << ((mode >> 4) & 7u)
+                                          << ", selected CLKin[2:0]=" << ((selection >> 5) & 1u)
+                                          << ((selection >> 4) & 1u) << ((selection >> 3) & 1u)
+                                          << ", holdover=" << ((holdover & 0x10u) ? "active" : "inactive");
+                                }
+                            catch (const std::exception& e)
+                                {
+                                    error << ", reference diagnostics failed: " << e.what();
+                                }
+                            throw std::runtime_error(error.str());
+                        }
+                    delay(10);
+                }
+        }
+    catch (...)
+        {
+            try
+                {
+                    write_register(0x02, 0x016e00u | saved);
+                }
+            catch (const std::exception& e)
+                {
+                    LOG(WARNING) << "Cannot restore LMK STATUS_LD2: " << e.what();
+                }
+            throw;
+        }
+    write_register(0x02, 0x016e00u | saved);
+    if (read_register(true, 0x16e) != saved)
+        throw std::runtime_error("Failed to restore LMK04828 STATUS_LD2");
+    std::cout << "LMK04828 PLL1 and PLL2 locked.\n";
+}
+
+void ZCU208SignalSourceFPGA::wait_for_lmx_lock()
+{
+    // TI LMX2594 R110[10:9]: only rb_LD_VTUNE = 2 indicates lock.
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+    unsigned consecutive = 0;
+    while (true)
+        {
+            const auto status = read_register(false, 110);
+            const auto vtune = (status >> 9) & 0x03u;
+            consecutive = vtune == 2 ? consecutive + 1 : 0;
+            if (consecutive == 2) return;
+            if (std::chrono::steady_clock::now() >= deadline)
+                {
+                    std::ostringstream error;
+                    error << "ADC LMX2594 lock timeout after 1 s, rb_LD_VTUNE=" << vtune
+                          << " (expected 2), R110=0x" << std::hex << status;
+                    throw std::runtime_error(error.str());
+                }
+            delay(10);
         }
 }
 

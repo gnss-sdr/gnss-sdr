@@ -557,7 +557,9 @@ void pcps_acquisition::send_positive_acquisition(const AcquisitionResult& result
             this->message_port_pub(pmt::mp("events"), pmt::from_long(1));
         }
     LOG(INFO) << "Successful acquisition in channel " << d_channel
-              << " for satellite " << d_gnss_synchro->System << " " << d_gnss_synchro->PRN;
+              << " for satellite " << d_gnss_synchro->System << " " << d_gnss_synchro->PRN
+              << ": Doppler " << d_gnss_synchro->Acq_doppler_hz << " Hz, code phase " << d_gnss_synchro->Acq_delay_samples
+              << " samples, test statistic " << result.test_statistics << " (threshold " << get_threshold() << ")";
 
     // Copy and push current Gnss_Synchro to monitor queue
     if (d_acq_parameters.enable_monitor_output)

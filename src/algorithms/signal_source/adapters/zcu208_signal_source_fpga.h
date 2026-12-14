@@ -411,6 +411,12 @@ private:
     // Compare masked register values with the programmed words and throw on a mismatch.
     void verify_registers(const std::vector<uint32_t>& words, bool lmk);
 
+    // Wait for both LMK04828 loops to lock and restore the STATUS_LD2 pin setting.
+    void wait_for_lmk_lock();
+
+    // Wait for the ADC LMX2594 to report lock while MUXOUT is in readback mode.
+    void wait_for_lmx_lock();
+
     // ------------------------------------------------------------------------------------
     // CLK104 clock configuration methods
     // ------------------------------------------------------------------------------------

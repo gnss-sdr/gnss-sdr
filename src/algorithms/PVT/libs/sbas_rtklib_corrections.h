@@ -51,6 +51,8 @@ public:
     size_t pending_messages() const { return d_pending_messages.size(); }
     const sbssat_t& satellite_corrections() const { return d_navigation_data.sbssat; }
     const sbsion_t* ionosphere_corrections() const { return d_navigation_data.sbsion; }
+    const sbsutc_t& network_time_parameters() const { return d_navigation_data.sbsutc; }
+    const sbsalm_t* geo_almanacs() const { return d_navigation_data.sbsalm; }
 
 private:
     static constexpr size_t MAX_PENDING_MESSAGES = 1200U;

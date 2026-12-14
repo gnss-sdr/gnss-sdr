@@ -30,6 +30,8 @@ void beidou_b3i_code_gen_int(own::span<int> dest, int32_t prn, uint32_t chip_shi
     std::bitset<code_length> G2{};
     auto G1_register = std::bitset<13>{}.set();  // All true
     auto G2_register = std::bitset<13>{}.set();  // All true
+    // G1's last state: the ICD truncates G1 to 8190 chips, so after this state
+    // has output its chip (chip 8190), the register is reset to all ones.
     auto G1_register_reset = std::bitset<13>{}.set();
     G1_register_reset.reset(0);
     G1_register_reset.reset(1);  // {false, false, true, true, true, true, true, true, true, true, true, true, true};
@@ -121,6 +123,7 @@ void beidou_b3i_code_gen_int(own::span<int> dest, int32_t prn, uint32_t chip_shi
         {
             G1[lcv] = G1_register[0];
             G2[lcv] = G2_register[0];
+            const bool G1_last_chip = (G1_register == G1_register_reset);
 
             feedback1 = G1_register[0] ^ G1_register[9] ^ G1_register[10] ^ G1_register[12];
             feedback2 = G2_register[0] ^ G2_register[1] ^ G2_register[3] ^ G2_register[4] ^
@@ -135,8 +138,8 @@ void beidou_b3i_code_gen_int(own::span<int> dest, int32_t prn, uint32_t chip_shi
             G1_register[12] = feedback1;
             G2_register[12] = feedback2;
 
-            // Reset G1 register if sequence found
-            if (G1_register == G1_register_reset)
+            // Reset G1 register once its last state has been output
+            if (G1_last_chip)
                 {
                     G1_register = std::bitset<13>{}.set();  // All true
                 }

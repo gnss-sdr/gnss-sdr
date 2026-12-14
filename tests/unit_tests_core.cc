@@ -41,6 +41,7 @@
 #include "unit-tests/signal-processing-blocks/adapter/pass_through_test.cc"
 #include "unit-tests/signal-processing-blocks/libs/beidou_b1c_signal_replica_test.cc"
 #include "unit-tests/signal-processing-blocks/libs/beidou_b2a_signal_replica_test.cc"
+#include "unit-tests/signal-processing-blocks/libs/beidou_b3i_signal_replica_test.cc"
 #include "unit-tests/signal-processing-blocks/libs/gps_l1c_signal_replica_test.cc"
 #include "unit-tests/signal-processing-blocks/libs/item_type_helpers_test.cc"
 #include "unit-tests/signal-processing-blocks/libs/rtklib_lli_test.cc"

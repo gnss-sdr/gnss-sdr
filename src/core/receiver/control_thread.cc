@@ -60,7 +60,7 @@
 #include <boost/lexical_cast.hpp>                    // for bad_lexical_cast
 #include <pmt/pmt.h>                                 // for make_any
 #include <algorithm>                                 // for find, min
-#include <cctype>                                    // for tolower
+#include <cctype>                                    // for isdigit, tolower, toupper
 #include <chrono>                                    // for milliseconds
 #include <cmath>                                     // for floor, fmod, log
 #include <csignal>                                   // for signal, SIGINT
@@ -924,6 +924,33 @@ bool ControlThread::read_assistance_from_XML()
 
 
 #if USE_SUPL_LPP
+namespace
+{
+// Decimal or 0x hexadecimal number; -1 if it is not one
+int64_t read_cell_identifier(const std::string &text)
+{
+    const size_t first = text.find_first_not_of(" \t");
+    const size_t last = text.find_last_not_of(" \t");
+    if (first == std::string::npos)
+        {
+            return -1;
+        }
+    const std::string number = text.substr(first, last - first + 1);
+    const bool hex = number.size() > 2 && number[0] == '0' && (number[1] == 'x' || number[1] == 'X');
+    try
+        {
+            size_t used = 0;
+            const int64_t value = std::stoll(number, &used, hex ? 16 : 10);
+            return (used == number.size() && value >= 0) ? value : -1;
+        }
+    catch (const std::exception &e)
+        {
+            return -1;
+        }
+}
+}  // namespace
+
+
 void ControlThread::request_supl_lpp_assistance()
 {
     Gnss_Sdr_Supl_Client &client = supl_client_ephemeris_;
@@ -965,6 +992,19 @@ void ControlThread::request_supl_lpp_assistance()
         }
     client.timeout_ms = configuration_->property("GNSS-SDR.SUPL_timeout_ms", 10000);
     client.request = 3;
+
+    // Cell sent to the server: GSM (SUPL_LAC and SUPL_CI), LTE or NR
+    std::string cell_type = configuration_->property("GNSS-SDR.SUPL_cell_type", std::string("GSM"));
+    std::transform(cell_type.begin(), cell_type.end(), cell_type.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+    client.cell_type = cell_type;
+    // An MNC written with three digits is sent with three digits
+    const std::string mnc = configuration_->property("GNSS-SDR.SUPL_MNC", std::string("05"));
+    const auto mnc_digits = std::count_if(mnc.begin(), mnc.end(), [](unsigned char c) { return std::isdigit(c) != 0; });
+    client.mnc_digits = (mnc_digits == 3 || supl_mns_ > 99) ? 3 : 2;
+    client.tac = read_cell_identifier(configuration_->property("GNSS-SDR.SUPL_TAC", std::string("1")));
+    client.cell_identity = read_cell_identifier(configuration_->property(cell_type == "NR" ? "GNSS-SDR.SUPL_NCI" : "GNSS-SDR.SUPL_ECI", std::string("1")));
+    client.pci = configuration_->property("GNSS-SDR.SUPL_PCI", 0);
+    client.nr_arfcn = configuration_->property("GNSS-SDR.SUPL_NR_ARFCN", 0);
 
     LOG(INFO) << "SUPL: asking " << client.server_name << ':' << client.server_port << " for assistance data";
     if (client.get_assistance(supl_mcc_, supl_mns_, supl_lac_, supl_ci_) != 0)

@@ -79,6 +79,13 @@ public:
     bool use_beidou;
     bool use_qzss;
     int timeout_ms;
+    // Cell sent to the server: "GSM" (LAC and CI of get_assistance), "LTE" or "NR"
+    std::string cell_type;
+    int mnc_digits;         // LTE and NR: 2 or 3
+    int64_t tac;            // LTE: 16 bits. NR: 24 bits
+    int64_t cell_identity;  // LTE: ECI, 28 bits. NR: NCI, 36 bits
+    int pci;                // LTE and NR: physical cell identity
+    int nr_arfcn;           // NR
     // Galileo F/NAV ephemeris; gal_ephemeris_map holds the I/NAV ones
     std::map<int, Galileo_Ephemeris> gal_fnav_ephemeris_map;
 #endif

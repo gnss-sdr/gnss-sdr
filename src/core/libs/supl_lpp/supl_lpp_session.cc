@@ -17,8 +17,12 @@
 
 #include "supl_lpp_session.h"
 #include "supl_lpp_codec.h"
+#include <MCC-MNC-Digit.h>
+#include <MCC.h>
+#include <PLMN-Identity.h>
 #include <PosProtocolVersion3GPP.h>
 #include <SUPLPOS.h>
+#include <ServCellNR.h>
 #include <SetSessionID.h>
 #include <SlpSessionID.h>
 #include <Ver2-PosProtocol-extension.h>
@@ -45,6 +49,18 @@ const int LPP_TRANSACTION = 1;
 const size_t MAX_RECEIVED_MESSAGES = 64;
 const size_t MAX_ASSISTANCE_SIZE = 1048576;
 const int64_t NO_STATUS = -1;
+// Sizes and ranges of the cell identifiers
+const int LTE_TAC_BITS = 16;
+const int LTE_CELL_IDENTITY_BITS = 28;
+const int NR_TAC_BITS = 24;
+const int NR_CELL_IDENTITY_BITS = 36;
+const int64_t MAX_LTE_TAC = (static_cast<int64_t>(1) << LTE_TAC_BITS) - 1;
+const int64_t MAX_LTE_CELL_IDENTITY = (static_cast<int64_t>(1) << LTE_CELL_IDENTITY_BITS) - 1;
+const int64_t MAX_NR_TAC = (static_cast<int64_t>(1) << NR_TAC_BITS) - 1;
+const int64_t MAX_NR_CELL_IDENTITY = (static_cast<int64_t>(1) << NR_CELL_IDENTITY_BITS) - 1;
+const int64_t MAX_LTE_PCI = 503;
+const int64_t MAX_NR_PCI = 1007;
+const int64_t MAX_NR_ARFCN = 3279165;
 
 
 supl_lpp::Ulp_Ptr new_pdu(UlpMessage_PR present, const std::vector<uint8_t>& slp_session)
@@ -101,15 +117,111 @@ void fill_capabilities(SETCapabilities_t* capabilities)
 }
 
 
+bool in_range(int64_t value, int64_t last)
+{
+    return value >= 0 && value <= last;
+}
+
+
+// Reason why a cell cannot be sent, or nullptr
+const char* cell_error(const Supl_Lpp_Cell& cell)
+{
+    if (!in_range(cell.mcc, 999) || !in_range(cell.mnc, 999))
+        {
+            return "MCC or MNC out of range";
+        }
+    if (cell.type == Supl_Lpp_Cell::GSM)
+        {
+            return (in_range(cell.lac, 65535) && in_range(cell.ci, 65535)) ? nullptr : "cell identity out of range";
+        }
+    if (cell.type != Supl_Lpp_Cell::LTE && cell.type != Supl_Lpp_Cell::NR)
+        {
+            return "unknown cell type";
+        }
+    const bool lte = cell.type == Supl_Lpp_Cell::LTE;
+    if (cell.mnc_digits != 3 && (cell.mnc_digits != 2 || cell.mnc > 99))
+        {
+            return "MNC out of range";
+        }
+    if (!in_range(cell.tac, lte ? MAX_LTE_TAC : MAX_NR_TAC))
+        {
+            return "tracking area code out of range";
+        }
+    if (!in_range(cell.cell_identity, lte ? MAX_LTE_CELL_IDENTITY : MAX_NR_CELL_IDENTITY))
+        {
+            return "cell identity out of range";
+        }
+    if (!in_range(cell.pci, lte ? MAX_LTE_PCI : MAX_NR_PCI))
+        {
+            return "physical cell identity out of range";
+        }
+    if (!lte && !in_range(cell.nr_arfcn, MAX_NR_ARFCN))
+        {
+            return "NR-ARFCN out of range";
+        }
+    return nullptr;
+}
+
+
+// Decimal digits of \a value, most significant first
+void add_digits(void* list, int value, int ndigits)
+{
+    int divisor = 1;
+    for (int i = 1; i < ndigits; i++)
+        {
+            divisor *= 10;
+        }
+    for (int i = 0; i < ndigits; i++)
+        {
+            auto* digit = supl_lpp::znew<MCC_MNC_Digit_t>();
+            *digit = (value / divisor) % 10;
+            supl_lpp::add_to_list(list, digit);
+            divisor /= 10;
+        }
+}
+
+
+void fill_plmn(PLMN_Identity_t* plmn, const Supl_Lpp_Cell& cell)
+{
+    add_digits(&supl_lpp::znew_member(plmn->mcc)->list, cell.mcc, 3);
+    add_digits(&plmn->mnc.list, cell.mnc, cell.mnc_digits);
+}
+
+
 void fill_location(LocationId_t* location, const Supl_Lpp_Cell& cell)
 {
-    location->cellInfo.present = CellInfo_PR_gsmCell;
-    GsmCellInformation_t& gsm = location->cellInfo.choice.gsmCell;
-    gsm.refMCC = cell.mcc;
-    gsm.refMNC = cell.mnc;
-    gsm.refLAC = cell.lac;
-    gsm.refCI = cell.ci;
     location->status = Status_current;
+    if (cell.type == Supl_Lpp_Cell::GSM)
+        {
+            location->cellInfo.present = CellInfo_PR_gsmCell;
+            GsmCellInformation_t& gsm = location->cellInfo.choice.gsmCell;
+            gsm.refMCC = cell.mcc;
+            gsm.refMNC = cell.mnc;
+            gsm.refLAC = cell.lac;
+            gsm.refCI = cell.ci;
+            return;
+        }
+    location->cellInfo.present = CellInfo_PR_ver2_CellInfo_extension;
+    Ver2_CellInfo_extension_t& extension = location->cellInfo.choice.ver2_CellInfo_extension;
+    if (cell.type == Supl_Lpp_Cell::LTE)
+        {
+            extension.present = Ver2_CellInfo_extension_PR_lteCell;
+            LteCellInformation_t& lte = extension.choice.lteCell;
+            fill_plmn(&lte.cellGlobalIdEUTRA.plmn_Identity, cell);
+            supl_lpp::set_bits(&lte.cellGlobalIdEUTRA.cellIdentity, static_cast<uint64_t>(cell.cell_identity), LTE_CELL_IDENTITY_BITS);
+            lte.physCellId = cell.pci;
+            supl_lpp::set_bits(&lte.trackingAreaCode, static_cast<uint64_t>(cell.tac), LTE_TAC_BITS);
+            return;
+        }
+    extension.present = Ver2_CellInfo_extension_PR_nrCell;
+    // One serving cell: the primary one
+    auto* nr = supl_lpp::znew<ServCellNR_t>();
+    supl_lpp::add_to_list(&extension.choice.nrCell.servingCellInformation.list, nr);
+    nr->physCellId = cell.pci;
+    nr->arfcn_NR = cell.nr_arfcn;
+    fill_plmn(&nr->cellGlobalId.plmn_Identity, cell);
+    supl_lpp::set_bits(&nr->cellGlobalId.cellIdentityNR, static_cast<uint64_t>(cell.cell_identity), NR_CELL_IDENTITY_BITS);
+    supl_lpp::set_bits(&nr->trackingAreaCode, static_cast<uint64_t>(cell.tac), NR_TAC_BITS);
 }
 
 
@@ -338,10 +450,10 @@ Supl_Lpp_Session::Result Supl_Lpp_Session::run(const Supl_Lpp_Cell& cell, const 
             d_error = "no connection";
             return SESSION_BAD_REQUEST;
         }
-    if (cell.mcc < 0 || cell.mcc > 999 || cell.mnc < 0 || cell.mnc > 999 ||
-        cell.lac < 0 || cell.lac > 65535 || cell.ci < 0 || cell.ci > 65535)
+    const char* bad_cell = cell_error(cell);
+    if (bad_cell != nullptr)
         {
-            d_error = "cell identity out of range";
+            d_error = bad_cell;
             return SESSION_BAD_REQUEST;
         }
     const std::vector<uint8_t> lpp_request = supl_lpp::make_request_assistance_data(request, LPP_TRANSACTION);

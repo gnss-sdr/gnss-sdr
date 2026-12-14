@@ -285,8 +285,9 @@ All notable changes to GNSS-SDR will be documented in this file.
   GPS, GLONASS and BeiDou. It is enabled with `GNSS-SDR.SUPL_enabled=true` in
   the configuration file. The server is set with `GNSS-SDR.SUPL_server` and
   `GNSS-SDR.SUPL_port`, and the systems with `GNSS-SDR.SUPL_systems` (by
-  default, those with configured channels). The former client, which only
-  delivers GPS data, can still be built with the `-DENABLE_SUPL_LPP=OFF`
+  default, those with configured channels). The cell reported to the server can
+  be a GSM, LTE or NR one (`GNSS-SDR.SUPL_cell_type`). The former client, which
+  only delivers GPS data, can still be built with the `-DENABLE_SUPL_LPP=OFF`
   building flag.
 - The assistance data read from XML files (`GNSS-SDR.AGNSS_XML_enabled=true`)
   now includes BeiDou B1I and B3I ephemerides, ionospheric and UTC models and

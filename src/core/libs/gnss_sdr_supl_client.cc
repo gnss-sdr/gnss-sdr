@@ -119,7 +119,7 @@ Supl_Lpp_Session::Result run_lpp_session(const std::string& server, int port, in
 
 #if USE_SUPL_LPP
 Gnss_Sdr_Supl_Client::Gnss_Sdr_Supl_Client()
-    : server_port(0), request(0), use_gps(true), use_galileo(false), use_glonass(false), use_beidou(false), use_qzss(false), timeout_ms(10000), mcc(0), mns(0), lac(0), ci(0)
+    : server_port(0), request(0), use_gps(true), use_galileo(false), use_glonass(false), use_beidou(false), use_qzss(false), timeout_ms(10000), cell_type("GSM"), mnc_digits(2), tac(0), cell_identity(0), pci(0), nr_arfcn(0), mcc(0), mns(0), lac(0), ci(0)
 {
 }
 #else
@@ -188,6 +188,20 @@ int Gnss_Sdr_Supl_Client::get_assistance(int i_mcc, int i_mns, int i_lac, int i_
     cell.mnc = mns;
     cell.lac = lac;
     cell.ci = ci;
+    if (cell_type == "LTE" || cell_type == "NR")
+        {
+            cell.type = cell_type == "LTE" ? Supl_Lpp_Cell::LTE : Supl_Lpp_Cell::NR;
+            cell.mnc_digits = mnc_digits;
+            cell.tac = tac;
+            cell.cell_identity = cell_identity;
+            cell.pci = pci;
+            cell.nr_arfcn = nr_arfcn;
+        }
+    else if (cell_type != "GSM")
+        {
+            LOG(WARNING) << "SUPL: unknown cell type " << cell_type;
+            return 1;
+        }
 
     for (int attempt = 0; attempt < 2; attempt++)
         {

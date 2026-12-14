@@ -31,14 +31,27 @@
 
 
 /*!
- * \brief GSM cell sent as the location ID of the SET
+ * \brief Cell of the mobile network sent as the location ID of the SET
  */
 struct Supl_Lpp_Cell
 {
+    enum Type
+    {
+        GSM,
+        LTE,
+        NR
+    };
+
+    Type type = GSM;
     int mcc = 0;
     int mnc = 0;
-    int lac = 0;
-    int ci = 0;
+    int mnc_digits = 2;         //!< LTE and NR: 2 or 3
+    int lac = 0;                //!< GSM: 16 bits
+    int ci = 0;                 //!< GSM: 16 bits
+    int64_t tac = 0;            //!< LTE: 16 bits. NR: 24 bits
+    int64_t cell_identity = 0;  //!< LTE: ECI, 28 bits. NR: NCI, 36 bits
+    int pci = 0;                //!< LTE: 0 to 503. NR: 0 to 1007
+    int nr_arfcn = 0;           //!< NR: 0 to 3279165
 };
 
 

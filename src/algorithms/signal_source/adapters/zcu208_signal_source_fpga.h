@@ -44,10 +44,12 @@ class ConfigurationInterface;
 class ZCU208SignalSourceFPGA : public SignalSourceBase
 {
 public:
-    ZCU208SignalSourceFPGA(const ConfigurationInterface *configuration,
-        const std::string &role, unsigned int in_stream,
-        unsigned int out_stream, Concurrent_Queue<pmt::pmt_t> *queue);
+    // Configure and verify the CLK104 clocks, then start the enabled FPGA monitoring tasks.
+    ZCU208SignalSourceFPGA(const ConfigurationInterface* configuration,
+        const std::string& role, unsigned int in_stream,
+        unsigned int out_stream, Concurrent_Queue<pmt::pmt_t>* queue);
 
+    // Stop the monitoring threads and optionally power down the CLK104 clocks.
     ~ZCU208SignalSourceFPGA();
 
     struct ClockPlan
@@ -65,23 +67,22 @@ public:
         std::vector<uint32_t> lmx_registers;
     };
 
-    // Compute exact integer-N settings without accessing hardware or configuring RFDC.
-    // Assumes the existing 160 MHz VCXO, LMK PLL2 and 160 MHz LMX reference.
-    // reference_input selects CLKin0/1/2; the caller must route and electrically
-    // configure that input for the reference. Default CLKin0 uses an external reference.
-    // PLL1 PFD is restricted to 10-80 kHz; loop-filter/lock performance still needs
-    // board validation. Unsupported frequencies throw std::invalid_argument.
-    static ClockPlan compute_clock_plan(uint64_t reference_frequency_hz,
-        uint64_t sampling_frequency_hz, uint32_t reference_input = 0);
-
+    // Return the size of one sample item in bytes.
     inline size_t item_size() override
     {
         return item_size_;
     }
 
+    // No action is required because the FPGA handles sample routing.
     void connect(gr::top_block_sptr top_block) override;
+
+    // No action is required because the source has no GNU Radio connections to remove.
     void disconnect(gr::top_block_sptr top_block) override;
+
+    // Warn and return an empty pointer because the source has no upstream block.
     gr::basic_block_sptr get_left_block() override;
+
+    // Return an empty pointer because the FPGA supplies samples outside the GNU Radio flowgraph.
     gr::basic_block_sptr get_right_block() override;
 
 private:
@@ -216,7 +217,7 @@ private:
         0x015C20u,  // 0x015C = 0x20; PLL1_DLD_CNT[13:8]=32.
         0x015D00u,  // 0x015D = 0x00; PLL1_DLD_CNT[7:0]=0: digital lock count=8192.
         0x015E00u,  // 0x015E = 0x00; PLL1_R_DLY=0; PLL1_N_DLY=0: no reference/feedback delay.
-        0x015F3Eu,  // 0x015F = 0x3E; PLL1 status pin: mux code 7 (SPI readback), open-drain output.
+        0x015F3Bu,  // STATUS_LD1 drives CLK104 U12 directly: SPI readback (7), push-pull (3).
         0x016000u,  // 0x0160 = 0x00; PLL2_R[11:8]=0.
         0x016102u,  // 0x0161 = 0x02; PLL2_R[7:0]=2.
         0x016248u,  // 0x0162 = 0x48; PLL2_P=2; OSCin_FREQ=2; reference doubler disabled.
@@ -330,10 +331,115 @@ private:
         0x00251Cu,  // R0 = 0x251C; FCAL_EN=1: repeat calibration after the required delay.
     };
 
-    void run_dynamic_bit_selection_process();
-    void run_buffer_monitor_process();
+    // TI LMX2594 register map, R0 through R78. Zero denotes fixed data.
+    // RESET and FCAL_EN are commands. MUXOUT_LD_SEL is checked in readback mode.
+    static constexpr uint16_t LMX_REGISTER_MASKS[] = {
+        0xc3e5, 0x0007, 0, 0, 0xff00, 0, 0, 0x4000,                 // R0
+        0x4800, 0x1000, 0x0f80, 0x0ff0, 0x0fff, 0, 0x0070, 0,       // R8
+        0x01ff, 0x01ff, 0, 0x00ff, 0x3c00, 0, 0, 0,                 // R16
+        0, 0, 0, 0, 0, 0, 0, 0x4000,                                // R24
+        0, 0, 0x0007, 0, 0xffff, 0xbf00, 0xffff, 0xffff,            // R32
+        0xffff, 0xffff, 0xffff, 0xffff, 0x3fe7, 0x1e3f, 0x0003, 0,  // R40
+        0, 0, 0, 0, 0, 0, 0, 0,                                     // R48
+        0, 0, 0xfe00, 0x0001, 0xffff, 0, 0, 0,                      // R56
+        0, 0, 0, 0, 0, 0xffff, 0xffff, 0x00fc,                      // R64
+        0x07ff, 0x003f, 0xffff, 0x07c0, 0, 0, 0x0bfe};              // R72
+
+    static constexpr uint32_t LMX_MUXOUT_LD_SEL_MASK = 0x04;
+    static constexpr uint32_t LMX_FCAL_EN_MASK = 0x08;
+
+    // ------------------------------------------------------------------------------------
+    // CLK104 device discovery and resource management methods
+    // The ARM processor communicates with the CLK104 I2C-to-SPI bridge
+    // (SC18IS602B) via I2C. The bridge converts the I2C messages into SPI
+    // transactions and forwards them to the selected PLL (LMK04828 or LMX2594)
+    // on the CLK104 board.
+    // ------------------------------------------------------------------------------------
+
+    // Automatically determine the Linux I2C device path connected to the CLK104
+    // through channel 5 of the I2C multiplexer at address 0x74.
     std::string find_clk104_i2c();
-    void print_plan(const ClockPlan &plan);
+
+    // Open the Linux I2C adapter, acquire an exclusive lock and verify
+    // that it supports I2C transfers to the CLK104 I2C-to-SPI bridge.
+    void open_clk104_bridge(const std::string& path);
+
+    // Request both FPGA AXI GPIO lines as outputs to control the CLK104 SPI
+    // readback multiplexer (U12) and initially select the LMK04828 readback path.
+    void open_clk104_mux(const std::string& controller);
+
+    // Release the multiplexer GPIO lines and close the I2C adapter.
+    void close_clk104_devices() noexcept;
+
+    // ------------------------------------------------------------------------------------
+    // CLK104 I2C-to-SPI bridge communication methods
+    // ------------------------------------------------------------------------------------
+
+    // Configure the CLK104 I2C-to-SPI bridge for communication with the PLLs
+    // using SPI mode 0, a 58 kHz SPI clock and MSB-first transmission.
+    void setup_clk104_bridge();
+
+    // Send or receive one I2C message and throw if the transfer is incomplete.
+    void transfer_clk104(unsigned char* data, unsigned short count, uint16_t flags = 0);
+
+    // ------------------------------------------------------------------------------------
+    // CLK104 SPI readback multiplexer control
+    // ------------------------------------------------------------------------------------
+
+    // Set both GPIO lines together to select the SPI readback input.
+    void select_mux_input(unsigned input) const;
+
+    // Return the input number reported by the two GPIO selection lines.
+    unsigned selected_mux_input() const;
+
+    // Select the input that returns the LMK04828 product ID or throw if none matches.
+    void select_lmk_readback();
+
+    // ------------------------------------------------------------------------------------
+    // CLK104 PLL register access and verification methods
+    // ------------------------------------------------------------------------------------
+
+    // Send a 24-bit register word to the device selected by the SPI chip-select mask.
+    void write_register(unsigned char select, uint32_t word);
+
+    // Read an 8-bit LMK04828 register or a 16-bit ADC LMX2594 register.
+    uint16_t read_register(bool lmk, unsigned address);
+
+    // Return the LMK04828 bits to compare at this address, or zero to skip it.
+    static uint16_t lmk_mask(unsigned address);
+
+    // Compare masked register values with the programmed words and throw on a mismatch.
+    void verify_registers(const std::vector<uint32_t>& words, bool lmk);
+
+    // ------------------------------------------------------------------------------------
+    // CLK104 clock configuration methods
+    // ------------------------------------------------------------------------------------
+
+    // Compute exact integer-N settings without accessing hardware or configuring RFDC.
+    // Assumes the existing 160 MHz VCXO, LMK PLL2 and 160 MHz LMX reference.
+    // reference_input selects CLKin0/1/2; Default CLKin0 uses an external reference.
+    static ClockPlan compute_clock_plan(uint64_t reference_frequency_hz,
+        uint64_t sampling_frequency_hz, uint32_t reference_input = 0);
+
+    // Print the clock frequencies, divider settings and ADC connection requirements.
+    void print_plan(const ClockPlan& plan);
+
+    // ------------------------------------------------------------------------------------
+    // FPGA monitoring and dynamic bit selection
+    // ------------------------------------------------------------------------------------
+
+    // Periodically adjust which sample bits the FPGA retains until the thread is stopped.
+    void run_dynamic_bit_selection_process();
+
+    // Monitor FPGA buffer status after the initial delay and abort on overflow.
+    void run_buffer_monitor_process();
+
+    // ------------------------------------------------------------------------------------
+    // Utility functions methods
+    // ------------------------------------------------------------------------------------
+
+    // Suspend the calling thread for the specified number of milliseconds.
+    static void delay(unsigned ms);
 
     mutable std::mutex dynamic_bit_selection_mutex;
     mutable std::mutex buffer_monitor_mutex;
@@ -349,6 +455,9 @@ private:
 
     uint32_t in_stream_;
     uint32_t out_stream_;
+
+    int clk104_i2c_fd_ = -1;
+    int clk104_mux_fd_ = -1;
 
     size_t item_size_;
 

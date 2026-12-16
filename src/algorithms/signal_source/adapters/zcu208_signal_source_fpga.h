@@ -202,7 +202,7 @@ private:
         0x014D00u,  // 0x014D = 0x00; DAC_TRIP_LOW=0: lower holdover DAC threshold.
         0x014EC0u,  // 0x014E = 0xC0; DAC_CLK_MULT=3; DAC_TRIP_HIGH=0: DAC timing and upper threshold.
         0x014F7Fu,  // 0x014F = 0x7F; DAC_CLK_CNTR=127: holdover DAC clock counter.
-        0x015013u,  // 0x0150 = 0x13; Holdover detection, hitless switching and enable controls.
+        0x015000u,  // Disable holdover, its triggers and hitless switching.
         0x015102u,  // 0x0151 = 0x02; HOLDOVER_DLD_CNT[13:8]=2.
         0x015200u,  // 0x0152 = 0x00; HOLDOVER_DLD_CNT[7:0]=0: holdover lock count=512.
         0x015303u,  // 0x0153 = 0x03; CLKin0_R[13:8]=3.

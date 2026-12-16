@@ -20,18 +20,8 @@
  */
 
 #include "gnss_flowgraph.h"
-#include "Beidou_B1C.h"
-#include "Beidou_B1I.h"
-#include "Beidou_B2a.h"
 #include "GLONASS_L1_L2_CA.h"
-#include "GPS_L1C.h"
 #include "GPS_L1_CA.h"
-#include "GPS_L2C.h"
-#include "GPS_L5.h"
-#include "Galileo_E1.h"
-#include "Galileo_E5a.h"
-#include "Galileo_E5b.h"
-#include "Galileo_E6.h"
 #include "Galileo_OSNMA.h"
 #include "channel.h"
 #include "channel_fsm.h"
@@ -63,7 +53,7 @@
 #include <gnuradio/top_block.h>      // for top_block, make_top_block
 #include <pmt/pmt_sugar.h>           // for mp
 #include <algorithm>                 // for transform, sort, unique
-#include <cmath>                     // for floor
+#include <cmath>                     // for ceil
 #include <cstddef>                   // for size_t
 #include <cstdlib>                   // for exit
 #include <exception>                 // for exception
@@ -908,86 +898,14 @@ int GNSSFlowgraph::connect_signal_sources()
 }
 
 
-double GNSSFlowgraph::acquisition_rate_for_signal(const std::string& signal) const
+unsigned int GNSSFlowgraph::acquisition_decimation_for_channel(size_t channel) const
 {
-    const double fs = configuration_->property("GNSS-SDR.internal_fs_sps", 0.0);
-    double acq_fs = fs;
-    const auto type = mapStringValues_.find(signal);
-    if (type == mapStringValues_.end())
-        {
-            return fs;
-        }
-    switch (type->second)
-        {
-        case evGPS_1C:
-            acq_fs = GPS_L1_CA_OPT_ACQ_FS_SPS;
-            break;
-        case evGPS_2S:
-            acq_fs = GPS_L2C_OPT_ACQ_FS_SPS;
-            break;
-        case evGPS_L5:
-            acq_fs = GPS_L5_OPT_ACQ_FS_SPS;
-            break;
-        case evGPS_L1C:
-            acq_fs = GPS_L1C_OPT_ACQ_FS_SPS;
-            break;
-        case evSBAS_1C:
-            acq_fs = GPS_L1_CA_OPT_ACQ_FS_SPS;
-            break;
-        case evGAL_1B:
-            acq_fs = GALILEO_E1_OPT_ACQ_FS_SPS;
-            break;
-        case evGAL_5X:
-            acq_fs = GALILEO_E5A_OPT_ACQ_FS_SPS;
-            break;
-        case evGAL_7X:
-            acq_fs = GALILEO_E5B_OPT_ACQ_FS_SPS;
-            break;
-        case evGAL_E6:
-            acq_fs = GALILEO_E6_OPT_ACQ_FS_SPS;
-            break;
-        case evBDS_B1:
-            acq_fs = BEIDOU_B1I_OPT_ACQ_FS_SPS;
-            break;
-        case evBDS_B1C:
-            acq_fs = BEIDOU_B1C_OPT_ACQ_FS_SPS;
-            break;
-        case evBDS_B2A:
-            acq_fs = BEIDOU_B2A_OPT_ACQ_FS_SPS;
-            break;
-        case evGLO_1G:
-        case evGLO_2G:
-        case evBDS_B3:
-            acq_fs = fs;
-            break;
-        case evQZS_J1:
-            acq_fs = QZSS_L1_OPT_ACQ_FS_SPS;
-            break;
-        case evQZS_J5:
-            acq_fs = QZSS_L5_OPT_ACQ_FS_SPS;
-            break;
-        default:
-            break;
-        }
-
-    return acq_fs;
-}
-
-
-unsigned int GNSSFlowgraph::acquisition_decimation_for_signal(const std::string& signal) const
-{
-    const auto fs = configuration_->property("GNSS-SDR.internal_fs_sps", uint32_t(0));
-    const double target = acquisition_rate_for_signal(signal);
-    if (target <= 0.0 || target >= fs)
+    const auto channel_ptr = std::dynamic_pointer_cast<Channel>(channels_.at(channel));
+    if (!channel_ptr || !channel_ptr->acquisition())
         {
             return 1;
         }
-    auto decimation = static_cast<unsigned int>(std::floor(fs / target));
-    while (decimation > 1 && fs % decimation != 0)
-        {
-            --decimation;
-        }
-    return decimation;
+    return channel_ptr->acquisition()->resampler_decimation();
 }
 
 
@@ -1019,10 +937,10 @@ void GNSSFlowgraph::plan_signal_conditioners()
                 }
             const auto id = conditioner_id_for_channel(i);
             readers[id].insert(channels_[i]->get_left_block_trk().get());
-            const auto signal = channels_[i]->get_signal().get_signal_str();
-            if (resample && acquisition_decimation_for_signal(signal) > 1)
+            const auto decimation = resample ? acquisition_decimation_for_channel(i) : 1U;
+            if (decimation > 1)
                 {
-                    shared_resamplers[id].insert(signal);
+                    shared_resamplers[id].insert(channels_[i]->get_signal().get_signal_str() + "_" + std::to_string(decimation));
                 }
             else
                 {
@@ -1587,70 +1505,51 @@ int GNSSFlowgraph::connect_signal_conditioners_to_channels()
                         {
                             throw std::invalid_argument("itemsize mismatch: conditioned stream and tracking channel");
                         }
-                    // Enable automatic resampler for the acquisition, if required
-                    if (use_acq_resampler == true)
+                    // Resampler for the acquisition, with the decimation that it expects
+                    const auto decimation = use_acq_resampler ? acquisition_decimation_for_channel(i) : 1U;
+                    if (decimation > 1)
                         {
-                            // create acquisition resamplers if required
-                            double acq_fs = fs;
-                            acq_fs = acquisition_rate_for_signal(channels_.at(i)->get_signal().get_signal_str());
+                            // one resampler per signal, RF channel and decimation
+                            const std::string map_key = channels_.at(i)->get_signal().get_signal_str() + std::to_string(selected_signal_conditioner_ID) + "_" + std::to_string(decimation);
+                            const double acq_fs_decimated = static_cast<double>(fs) / static_cast<double>(decimation);
 
-                            if (acq_fs < fs)
+                            // create a FIR low pass filter
+                            std::vector<float> taps = gr::filter::firdes::low_pass(1.0,
+                                fs,
+                                acq_fs_decimated / 2.1,
+                                acq_fs_decimated / 2);
+
+                            gr::basic_block_sptr fir_filter_ccf_ = gr::filter::fir_filter_ccf::make(decimation, taps);
+
+                            std::pair<std::map<std::string, gr::basic_block_sptr>::iterator, bool> ret;
+                            ret = acq_resamplers_.insert(std::pair<std::string, gr::basic_block_sptr>(map_key, fir_filter_ccf_));
+                            if (ret.second == true)
                                 {
-                                    // check if the resampler is already created for the channel system/signal and for the specific RF Channel
-                                    const std::string map_key = channels_.at(i)->get_signal().get_signal_str() + std::to_string(selected_signal_conditioner_ID);
-                                    const auto decimation = acquisition_decimation_for_signal(channels_.at(i)->get_signal().get_signal_str());
-                                    const double acq_fs_decimated = static_cast<double>(fs) / static_cast<double>(decimation);
-
-                                    if (decimation > 1)
-                                        {
-                                            // create a FIR low pass filter
-                                            std::vector<float> taps = gr::filter::firdes::low_pass(1.0,
-                                                fs,
-                                                acq_fs_decimated / 2.1,
-                                                acq_fs_decimated / 2);
-
-                                            gr::basic_block_sptr fir_filter_ccf_ = gr::filter::fir_filter_ccf::make(decimation, taps);
-
-                                            std::pair<std::map<std::string, gr::basic_block_sptr>::iterator, bool> ret;
-                                            ret = acq_resamplers_.insert(std::pair<std::string, gr::basic_block_sptr>(map_key, fir_filter_ccf_));
-                                            if (ret.second == true)
-                                                {
-                                                    top_block_->connect(conditioned_outputs_.at(selected_signal_conditioner_ID).block, conditioned_outputs_.at(selected_signal_conditioner_ID).port,
-                                                        acq_resamplers_.at(map_key), 0);
-                                                    LOG(INFO) << "Created "
-                                                              << channels_.at(i)->get_signal().get_signal_str()
-                                                              << " acquisition resampler for RF channel " << std::to_string(selected_signal_conditioner_ID) << " with " << taps.size() << " taps and decimation factor of " << decimation;
-                                                }
-                                            else
-                                                {
-                                                    LOG(INFO) << "Found existing "
-                                                              << channels_.at(i)->get_signal().get_signal_str()
-                                                              << " acquisition resampler for RF channel " << std::to_string(selected_signal_conditioner_ID) << " with " << taps.size() << " taps and decimation factor of " << decimation;
-                                                }
-
-                                            top_block_->connect(acq_resamplers_.at(map_key), 0,
-                                                channels_.at(i)->get_left_block_acq(), 0);
-
-                                            std::shared_ptr<Channel> channel_ptr = std::dynamic_pointer_cast<Channel>(channels_.at(i));
-                                            channel_ptr->acquisition()->set_resampler_latency((taps.size() - 1) / 2);
-                                        }
-                                    else
-                                        {
-                                            LOG(INFO) << "Disabled acquisition resampler because the input sampling frequency is too low";
-                                            // resampler not required!
-                                            top_block_->connect(conditioned_outputs_.at(selected_signal_conditioner_ID).block, conditioned_outputs_.at(selected_signal_conditioner_ID).port,
-                                                channels_.at(i)->get_left_block_acq(), 0);
-                                        }
+                                    top_block_->connect(conditioned_outputs_.at(selected_signal_conditioner_ID).block, conditioned_outputs_.at(selected_signal_conditioner_ID).port,
+                                        acq_resamplers_.at(map_key), 0);
+                                    LOG(INFO) << "Created "
+                                              << channels_.at(i)->get_signal().get_signal_str()
+                                              << " acquisition resampler for RF channel " << std::to_string(selected_signal_conditioner_ID) << " with " << taps.size() << " taps and decimation factor of " << decimation;
                                 }
                             else
                                 {
-                                    LOG(INFO) << "Disabled acquisition resampler because the input sampling frequency is too low";
-                                    top_block_->connect(conditioned_outputs_.at(selected_signal_conditioner_ID).block, conditioned_outputs_.at(selected_signal_conditioner_ID).port,
-                                        channels_.at(i)->get_left_block_acq(), 0);
+                                    LOG(INFO) << "Found existing "
+                                              << channels_.at(i)->get_signal().get_signal_str()
+                                              << " acquisition resampler for RF channel " << std::to_string(selected_signal_conditioner_ID) << " with " << taps.size() << " taps and decimation factor of " << decimation;
                                 }
+
+                            top_block_->connect(acq_resamplers_.at(map_key), 0,
+                                channels_.at(i)->get_left_block_acq(), 0);
+
+                            std::shared_ptr<Channel> channel_ptr = std::dynamic_pointer_cast<Channel>(channels_.at(i));
+                            channel_ptr->acquisition()->set_resampler_latency((taps.size() - 1) / 2);
                         }
                     else
                         {
+                            if (use_acq_resampler)
+                                {
+                                    LOG(INFO) << "No acquisition resampler for " << channels_.at(i)->get_signal().get_signal_str() << " in channel " << i;
+                                }
                             top_block_->connect(conditioned_outputs_.at(selected_signal_conditioner_ID).block, conditioned_outputs_.at(selected_signal_conditioner_ID).port,
                                 channels_.at(i)->get_left_block_acq(), 0);
                         }
@@ -2652,33 +2551,22 @@ bool GNSSFlowgraph::deterministic_configuration_is_supported()
             // rate, which needs the decimation of the resampler that
             // connect_signal_conditioners_to_channels() puts in front of it.
             int other_acquisitions = 0;
-            std::set<std::string> mismatched_signals;
             for (const auto& channel_interface : channels_)
                 {
                     const auto channel = std::dynamic_pointer_cast<Channel>(channel_interface);
-                    if (!channel)
+                    if (!channel || !channel->acquisition())
                         {
                             continue;
                         }
-                    const auto signal = channel->get_signal().get_signal_str();
-                    const auto decimation = acquisition_decimation_for_signal(signal);
                     const auto pcps = std::dynamic_pointer_cast<PcpsAcquisitionAdapter>(channel->acquisition());
                     if (!pcps)
                         {
-                            other_acquisitions += decimation > 1 ? 1 : 0;
-                        }
-                    else if (pcps->resampler_decimation() != decimation)
-                        {
-                            mismatched_signals.insert(signal);
+                            other_acquisitions += channel->acquisition()->resampler_decimation() > 1 ? 1 : 0;
                         }
                 }
             if (other_acquisitions > 0)
                 {
                     unsupported.emplace_back("GNSS-SDR.use_acquisition_resampler=true in " + std::to_string(other_acquisitions) + " channel(s) with an acquisition implementation other than PCPS");
-                }
-            for (const auto& signal : mismatched_signals)
-                {
-                    unsupported.emplace_back("GNSS-SDR.use_acquisition_resampler=true for signal " + signal + ", whose acquisition expects a decimation other than that of its resampler");
                 }
         }
     if (visibility_aware_search_enabled())

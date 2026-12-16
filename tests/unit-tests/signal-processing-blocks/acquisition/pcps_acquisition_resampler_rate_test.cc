@@ -1,10 +1,9 @@
 /*!
  * \file pcps_acquisition_resampler_rate_test.cc
- * \brief Checks that, with GNSS-SDR.use_acquisition_resampler, the PCPS
- * acquisition sets each signal up for the rate the flowgraph connects it at:
- * GNSSFlowgraph::acquisition_rate_for_signal() gives GLONASS L1 and L2 and
- * BeiDou B3I the full-rate stream, at any rate, and other signals a stream
- * decimated towards their optimum acquisition rate. It reads no signal file.
+ * \brief Checks the decimation that the PCPS acquisition asks of its resampler
+ * with GNSS-SDR.use_acquisition_resampler: none for GLONASS L1 and L2 and
+ * BeiDou B3I, at any rate, and the one towards their optimum acquisition rate
+ * for other signals. It reads no signal file.
  *
  * -----------------------------------------------------------------------------
  *

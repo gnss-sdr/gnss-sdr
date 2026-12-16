@@ -529,6 +529,12 @@ void PcpsAcquisitionAdapterCustom::stop_acquisition()
 }
 
 
+unsigned int PcpsAcquisitionAdapterCustom::resampler_decimation() const
+{
+    return acq_parameters_.use_automatic_resampler ? static_cast<unsigned int>(std::lround(acq_parameters_.resampler_ratio)) : 1U;
+}
+
+
 void PcpsAcquisitionAdapterCustom::set_local_code()
 {
     if (is_type_gr_complex_)

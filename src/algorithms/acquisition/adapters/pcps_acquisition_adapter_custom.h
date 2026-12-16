@@ -97,6 +97,8 @@ public:
 
     void set_resampler_latency(uint32_t /*latency_samples*/) override {};
 
+    unsigned int resampler_decimation() const override;
+
     /*!
      * \brief Sets local code
      */

@@ -71,11 +71,7 @@ namespace own = gsl_lite;
 namespace
 {
 
-// The optimum acquisition rate of the signals GNSSFlowgraph::
-// acquisition_rate_for_signal() connects at the full rate (GLONASS L1 and L2,
-// BeiDou B3I): above every input rate, so Acq_Conf::ConfigureAutomaticResampler()
-// never decimates them and the adapter agrees with the flowgraph whatever
-// GNSS-SDR.internal_fs_sps is.
+// Optimum rate of the signals that are never decimated
 constexpr double FULL_RATE_ACQ_FS_SPS = std::numeric_limits<double>::infinity();
 
 struct signal_info
@@ -114,9 +110,6 @@ signal_info get_signal_info(signal_flag sig_flag)
         case BDS_B1:
             return {BEIDOU_B1I_CODE_RATE_CPS, BEIDOU_B1I_OPT_ACQ_FS_SPS, BEIDOU_B1I_CODE_LENGTH_CHIPS, BEIDOU_B1I_CODE_PERIOD_MS};
         case BDS_B3:
-            // Acquired at the full rate, as GLONASS is, not at the 10 MHz
-            // BEIDOU_B3I_OPT_ACQ_FS_SPS: the flowgraph connects it to the
-            // full-rate stream (FULL_RATE_ACQ_FS_SPS above).
             return {BEIDOU_B3I_CODE_RATE_CPS, FULL_RATE_ACQ_FS_SPS, BEIDOU_B3I_CODE_LENGTH_CHIPS, BEIDOU_B3I_CODE_PERIOD_MS};
         case BDS_B1C:
             return {BEIDOU_B1C_CODE_RATE_CPS, BEIDOU_B1C_OPT_ACQ_FS_SPS, BEIDOU_B1C_CODE_LENGTH_CHIPS, BEIDOU_B1C_CODE_PERIOD_MS};

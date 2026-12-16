@@ -310,16 +310,9 @@ All notable changes to GNSS-SDR will be documented in this file.
 
 ### Improvements in Reliability:
 
-- Fixed the acquisition of BeiDou B3I with
-  `GNSS-SDR.use_acquisition_resampler=true`. The flowgraph connects B3I's
-  acquisition to the full-rate stream, as GLONASS's, but the PCPS acquisition
-  set it up for B3I's 10 MHz optimum: at 20.48 Msps it correlated a replica made
-  for 10.24 Msps against the full-rate samples and doubled the sample stamp it
-  gave tracking. B3I is now acquired at the rate it is received, and so are
-  GLONASS L1 and L2 at the internal rates where the old calculation chose a
-  decimation factor above 1 against their 100 MHz bound (by 2 at 245.76 Msps;
-  never below 200 Msps), while the flowgraph connected them at the full rate
-  too.
+- Fixed the acquisition of BeiDou B3I signals with
+  `GNSS-SDR.use_acquisition_resampler=true`, which found no satellites at
+  internal sampling rates of 20 Msps or higher.
 - The SUPL client now verifies the server certificate and DNS name or IP address
   with OpenSSL and GnuTLS. It rejects assistance data that exceeds the
   fixed-size acquisition, almanac, or ephemeris arrays, including across

@@ -52,6 +52,7 @@
 #include "sbas_signal_replica.h"
 #include "signal_flag.h"
 #include <cmath>
+#include <limits>
 
 #if USE_GLOG_AND_GFLAGS
 #include <glog/logging.h>
@@ -69,6 +70,9 @@ namespace own = gsl_lite;
 
 namespace
 {
+
+// Optimum rate of the signals that are never decimated
+constexpr double FULL_RATE_ACQ_FS_SPS = std::numeric_limits<double>::infinity();
 
 struct signal_info
 {
@@ -100,13 +104,13 @@ signal_info get_signal_info(signal_flag sig_flag)
         case GAL_E6:
             return {GALILEO_E6_B_CODE_CHIP_RATE_CPS, GALILEO_E6_OPT_ACQ_FS_SPS, GALILEO_E6_B_CODE_LENGTH_CHIPS, GALILEO_E6_CODE_PERIOD_MS};
         case GLO_1G:
-            return {GLONASS_L1_CA_CODE_RATE_CPS, 100e6, GLONASS_L1_CA_CODE_LENGTH_CHIPS, GLONASS_L1_CA_CODE_PERIOD_MS};
+            return {GLONASS_L1_CA_CODE_RATE_CPS, FULL_RATE_ACQ_FS_SPS, GLONASS_L1_CA_CODE_LENGTH_CHIPS, GLONASS_L1_CA_CODE_PERIOD_MS};
         case GLO_2G:
-            return {GLONASS_L2_CA_CODE_RATE_CPS, 100e6, GLONASS_L2_CA_CODE_LENGTH_CHIPS, GLONASS_L2_CA_CODE_PERIOD_MS};
+            return {GLONASS_L2_CA_CODE_RATE_CPS, FULL_RATE_ACQ_FS_SPS, GLONASS_L2_CA_CODE_LENGTH_CHIPS, GLONASS_L2_CA_CODE_PERIOD_MS};
         case BDS_B1:
             return {BEIDOU_B1I_CODE_RATE_CPS, BEIDOU_B1I_OPT_ACQ_FS_SPS, BEIDOU_B1I_CODE_LENGTH_CHIPS, BEIDOU_B1I_CODE_PERIOD_MS};
         case BDS_B3:
-            return {BEIDOU_B3I_CODE_RATE_CPS, BEIDOU_B3I_OPT_ACQ_FS_SPS, BEIDOU_B3I_CODE_LENGTH_CHIPS, BEIDOU_B3I_CODE_PERIOD_MS};
+            return {BEIDOU_B3I_CODE_RATE_CPS, FULL_RATE_ACQ_FS_SPS, BEIDOU_B3I_CODE_LENGTH_CHIPS, BEIDOU_B3I_CODE_PERIOD_MS};
         case BDS_B1C:
             return {BEIDOU_B1C_CODE_RATE_CPS, BEIDOU_B1C_OPT_ACQ_FS_SPS, BEIDOU_B1C_CODE_LENGTH_CHIPS, BEIDOU_B1C_CODE_PERIOD_MS};
         case BDS_B2A:

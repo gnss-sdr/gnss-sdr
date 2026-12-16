@@ -68,6 +68,8 @@ public:
     virtual void reset() = 0;
     virtual void stop_acquisition() = 0;
     virtual void set_resampler_latency(uint32_t latency_samples) = 0;
+    //! Decimation factor of the resampler to be placed before the acquisition
+    virtual unsigned int resampler_decimation() const { return 1U; }
 };
 
 

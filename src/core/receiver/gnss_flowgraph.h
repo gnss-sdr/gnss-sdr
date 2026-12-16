@@ -256,8 +256,7 @@ private:
         pmt::pmt_t destination_port;
     };
     size_t conditioner_id_for_channel(size_t channel) const;
-    double acquisition_rate_for_signal(const std::string& signal) const;
-    unsigned int acquisition_decimation_for_signal(const std::string& signal) const;
+    unsigned int acquisition_decimation_for_channel(size_t channel) const;
     int connect_signal_sources_to_signal_conditioners();
     int connect_signal_conditioners_to_channels();
     int connect_channels_to_observables();

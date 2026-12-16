@@ -310,6 +310,9 @@ All notable changes to GNSS-SDR will be documented in this file.
 
 ### Improvements in Reliability:
 
+- Fixed the acquisition of BeiDou B3I signals with
+  `GNSS-SDR.use_acquisition_resampler=true`, which found no satellites at
+  internal sampling rates of 20 Msps or higher.
 - The SUPL client now verifies the server certificate and DNS name or IP address
   with OpenSSL and GnuTLS. It rejects assistance data that exceeds the
   fixed-size acquisition, almanac, or ephemeris arrays, including across

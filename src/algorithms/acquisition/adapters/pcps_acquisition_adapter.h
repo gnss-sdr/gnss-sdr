@@ -132,7 +132,7 @@ public:
      * \brief Decimation of the stream that the acquisition expects to read:
      * the resampler ratio with GNSS-SDR.use_acquisition_resampler=true, else 1
      */
-    unsigned int resampler_decimation() const;
+    unsigned int resampler_decimation() const override;
 
     /*!
      * \brief Sets local code

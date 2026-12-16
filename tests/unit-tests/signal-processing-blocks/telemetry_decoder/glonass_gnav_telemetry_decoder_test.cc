@@ -64,7 +64,8 @@ protected:
     // transmitted: Hamming code, relative code and meander. The decoder takes
     // the time decoded from strings 1, 4 and 5. A string with a damaged
     // Hamming code has two data bits flipped, which the code cannot correct.
-    static std::vector<float> string_after_time_mark(uint32_t string_id, bool inverted = false, bool damaged = false)
+    // tau_gps is string 5's field as transmitted (sign and magnitude).
+    static std::vector<float> string_after_time_mark(uint32_t string_id, bool inverted = false, bool damaged = false, uint32_t tau_gps = 0)
     {
         std::array<uint8_t, GLONASS_GNAV_STRING_BITS> bits{};  // bits[0] is the first (idle) bit
         set_field(bits, STRING_ID, string_id);
@@ -79,6 +80,7 @@ protected:
                 break;
             case 5:
                 set_field(bits, N_4, 8);
+                set_field(bits, TAU_GPS, tau_gps);
                 break;
             default:
                 break;
@@ -145,7 +147,7 @@ protected:
                         string_id = static_cast<uint32_t>((i - FIRST_DECODED_STRING - 5) % 4 + 1);
                     }
                 const bool invert = i < static_cast<int32_t>(inverted.size()) && inverted[i];
-                outputs.push_back(feed(string_after_time_mark(string_id, invert, i == damaged)));
+                outputs.push_back(feed(string_after_time_mark(string_id, invert, i == damaged, tau_gps_field)));
             }
         return outputs;
     }
@@ -154,6 +156,7 @@ protected:
     static constexpr int32_t FIRST_DECODED_STRING = 4;
     static constexpr int32_t TIME_SET_STRING = FIRST_DECODED_STRING + 4;
     Gnss_Synchro symbol{};
+    uint32_t tau_gps_field = 0;
 
 private:
     static void set_field(std::array<uint8_t, GLONASS_GNAV_STRING_BITS>& bits, const std::vector<std::pair<int32_t, int32_t>>& field, uint32_t value)
@@ -243,4 +246,20 @@ TEST_F(GlonassGnavTelemetryDecoderTest, StringFailingTheHammingCheckKeepsThePrev
     EXPECT_DOUBLE_EQ(outputs[TIME_SET_STRING + 2].Carrier_phase_rads, CARRIER_PHASE_RADS);
     ASSERT_TRUE(outputs[TIME_SET_STRING + 3].Flag_valid_word);
     EXPECT_TRUE(outputs[TIME_SET_STRING + 3].Flag_PLL_180_deg_phase_locked);
+}
+
+
+TEST_F(GlonassGnavTelemetryDecoderTest, NegativeTauGpsKeepsTheTimeOfWeekOnTheSymbolGrid)
+{
+    // tau_GPS = -7 * 2^-30 s (about -6.5 ns), as broadcast in a recording that
+    // showed every GLONASS time of week 1 ms early. The time of frame is in
+    // whole seconds, so the time of week of every 10 ms symbol is a whole
+    // number of symbols.
+    tau_gps_field = (1U << 21U) | 7U;
+    const auto outputs = feed_strings(TIME_SET_STRING + 3);
+    for (int32_t i = TIME_SET_STRING; i < TIME_SET_STRING + 3; i++)
+        {
+            ASSERT_TRUE(outputs[i].Flag_valid_word) << i;
+            EXPECT_EQ(outputs[i].TOW_at_current_symbol_ms % 10U, 0U) << i;
+        }
 }

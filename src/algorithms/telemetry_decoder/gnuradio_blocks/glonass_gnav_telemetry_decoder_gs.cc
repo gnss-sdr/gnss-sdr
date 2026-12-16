@@ -35,7 +35,7 @@
 #include <gnuradio/io_signature.h>
 #include <pmt/pmt.h>        // for make_any
 #include <pmt/pmt_sugar.h>  // for mp
-#include <cmath>            // for floor, round
+#include <cmath>            // for std::lround
 #include <cstdlib>          // for abs
 #include <iomanip>          // for std::setprecision
 #include <iostream>         // for cout
@@ -389,7 +389,7 @@ int glonass_gnav_telemetry_decoder_gs::general_work(int noutput_items __attribut
         {
             // check TOW update consistency
             const uint32_t last_TOW_at_current_symbol_ms = gnss_tow::wrap_s_to_ms(d_TOW_at_current_symbol);
-            d_TOW_at_current_symbol = gnss_tow::wrap_s(floor((d_nav.get_ephemeris().d_TOW - GLONASS_GNAV_PREAMBLE_DURATION_S) * 1000) / 1000);
+            d_TOW_at_current_symbol = gnss_tow::wrap_s(gnss_tow::round_s_to_ms(d_nav.get_ephemeris().d_TOW - GLONASS_GNAV_PREAMBLE_DURATION_S));
             d_nav.set_flag_TOW_new(false);
 
             const auto symbol_period_ms = static_cast<uint32_t>(std::lround(d_symbol_period_s * 1000.0));

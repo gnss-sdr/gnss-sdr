@@ -92,12 +92,6 @@ constexpr int64_t mack_deferred_expiration_s = 330;
 constexpr size_t max_deferred_mack_blocks = 500;
 constexpr int64_t tesla_key_retention_s = mack_deferred_expiration_s + osnma_subframe_duration_s;
 
-std::string kroot_metadata_path()
-{
-    return KROOTFILE_DEFAULT + ".meta";
-}
-
-
 bool compute_tesla_hash_count(int64_t gst_delta_seconds, bool include_kroot_step, uint32_t& hash_count)
 {
     constexpr int64_t tesla_key_period_s = 30;
@@ -400,6 +394,17 @@ bool file_is_readable(const std::string& path)
 }
 
 
+// Places a stored file in the given folder
+std::string stored_file_path(const std::string& folder, const std::string& default_path)
+{
+    if (folder.empty() || folder == ".")
+        {
+            return default_path;
+        }
+    return (fs::path(folder) / fs::path(default_path).filename()).string();
+}
+
+
 std::string bytes_to_upper_hex(const std::vector<uint8_t>& bytes)
 {
     std::ostringstream output;
@@ -437,9 +442,9 @@ bool osnma_msg_all_pages_available(const OSNMA_msg& msg)
 }  // namespace
 
 
-osnma_msg_receiver_sptr osnma_msg_receiver_make(const std::string& pemFilePath, const std::string& merkleFilePath, bool strict_mode, bool replay_mode)
+osnma_msg_receiver_sptr osnma_msg_receiver_make(const std::string& pemFilePath, const std::string& merkleFilePath, bool strict_mode, bool replay_mode, const std::string& storage_dir, bool store_files)
 {
-    return osnma_msg_receiver_sptr(new osnma_msg_receiver(pemFilePath, merkleFilePath, strict_mode, replay_mode));
+    return osnma_msg_receiver_sptr(new osnma_msg_receiver(pemFilePath, merkleFilePath, strict_mode, replay_mode, storage_dir, store_files));
 }
 
 
@@ -761,16 +766,21 @@ bool osnma_msg_receiver::pkid_from_certificate_subject_cn(const std::string& crt
 osnma_msg_receiver::osnma_msg_receiver(const std::string& crtFilePath,
     const std::string& merkleFilePath,
     bool strict_mode,
-    bool replay_mode) : gr::block("osnma_msg_receiver",
+    bool replay_mode,
+    const std::string& storage_dir,
+    bool store_files) : gr::block("osnma_msg_receiver",
                             gr::io_signature::make(0, 0, 0),
                             gr::io_signature::make(0, 0, 0)),
                         d_merkle_file_path(merkleFilePath),
+                        d_pem_file_path(stored_file_path(storage_dir, PEMFILE_DEFAULT)),
+                        d_kroot_file_path(stored_file_path(storage_dir, KROOTFILE_DEFAULT)),
                         d_strict_mode(strict_mode && !replay_mode),
-                        d_replay_mode(replay_mode)
+                        d_replay_mode(replay_mode),
+                        d_store_files(store_files)
 {
     d_dsm_reader = std::make_unique<OSNMA_DSM_Reader>();
-    d_crypto = std::make_unique<Gnss_Crypto>(crtFilePath, merkleFilePath);
-    d_material_manager = std::make_unique<Osnma_Crypto_Material_Manager>(".");
+    d_crypto = std::make_unique<Gnss_Crypto>(crtFilePath, merkleFilePath, d_pem_file_path);
+    d_material_manager = std::make_unique<Osnma_Crypto_Material_Manager>(storage_dir);
     d_helper = std::make_unique<Osnma_Helper>();
     d_nav_data_manager = std::make_unique<OSNMA_NavDataManager>();
 
@@ -800,16 +810,16 @@ osnma_msg_receiver::osnma_msg_receiver(const std::string& crtFilePath,
                     key_path = crtFilePath;
                     key_source = "configured-public-key";
                 }
-            else if (file_is_readable(PEMFILE_DEFAULT))
+            else if (file_is_readable(d_pem_file_path))
                 {
-                    key_path = PEMFILE_DEFAULT;
+                    key_path = d_pem_file_path;
                     key_source = "stored-public-key";
                 }
             active_public_key.pem_path = key_path;
             active_public_key.source = key_source;
 
             bool public_key_identity_resolved = false;
-            if (!key_path.empty() && key_path == PEMFILE_DEFAULT && key_source == "stored-public-key")
+            if (!key_path.empty() && key_path == d_pem_file_path && key_source == "stored-public-key")
                 {
                     const auto metadata = d_material_manager->load_active_public_key_cache();
                     uint8_t loaded_npkt = 0;
@@ -829,7 +839,7 @@ osnma_msg_receiver::osnma_msg_receiver(const std::string& crtFilePath,
                                     active_public_key.fingerprint_sha256 = fingerprint;
                                     public_key_identity_resolved = true;
                                     LOG(INFO) << "Galileo OSNMA: restored Public Key ID " << static_cast<uint32_t>(metadata.pkid)
-                                              << " from " << PEMFILE_DEFAULT << ".meta";
+                                              << " from " << d_pem_file_path << ".meta";
                                 }
                         }
                 }
@@ -2010,7 +2020,10 @@ void osnma_msg_receiver::process_dsm_message(const std::vector<uint8_t>& dsm_msg
                                     if (verify_with_new_public_key)
                                         {
                                             d_crypto->set_public_key(new_public_key_for_verification);
-                                            d_crypto->store_public_key(PEMFILE_DEFAULT);
+                                            if (d_store_files)
+                                                {
+                                                    d_crypto->store_public_key(d_pem_file_path);
+                                                }
                                             d_active_public_key_id = applicable_kroot_msg.pkid;
                                             d_active_public_key_id_valid = true;
                                             if (verify_with_material_manager_candidate)
@@ -2321,7 +2334,10 @@ void osnma_msg_receiver::process_dsm_message(const std::vector<uint8_t>& dsm_msg
                                     d_public_key_verified = true;
                                     d_crypto->set_public_key_type(PKT);
                                     d_crypto->set_public_key(d_osnma_data.d_dsm_pkr_message.npk);
-                                    d_crypto->store_public_key(PEMFILE_DEFAULT);
+                                    if (d_store_files)
+                                        {
+                                            d_crypto->store_public_key(d_pem_file_path);
+                                        }
                                     store_public_key_metadata(npktid, d_osnma_data.d_dsm_pkr_message.npkt, "DSM-PKR");
                                     d_active_public_key_id = npktid;
                                     d_active_public_key_id_valid = true;
@@ -3837,7 +3853,7 @@ bool osnma_msg_receiver::load_pending_dsm_kroot_cache()
 
 bool osnma_msg_receiver::load_dsm_kroot_metadata()
 {
-    const auto values = read_key_value_file(kroot_metadata_path());
+    const auto values = read_key_value_file(d_kroot_file_path + ".meta");
     if (values.empty())
         {
             return false;
@@ -4025,7 +4041,11 @@ void osnma_msg_receiver::evaluate_pending_dsm_kroot_cache(uint32_t current_gst)
 
 bool osnma_msg_receiver::store_dsm_kroot(const std::vector<uint8_t>& dsm, const uint8_t nma_header, const DSM_KROOT_message& kroot) const
 {
-    std::ofstream file(KROOTFILE_DEFAULT, std::ios::binary | std::ios::out);
+    if (!d_store_files)
+        {
+            return false;
+        }
+    std::ofstream file(d_kroot_file_path, std::ios::binary | std::ios::out);
 
     if (!file.is_open())
         {
@@ -4045,7 +4065,7 @@ bool osnma_msg_receiver::store_dsm_kroot(const std::vector<uint8_t>& dsm, const 
 
     if (!store_dsm_kroot_metadata(dsm, nma_header, kroot))
         {
-            LOG(WARNING) << "Galileo OSNMA: unable to store DSM-KROOT metadata in " << kroot_metadata_path();
+            LOG(WARNING) << "Galileo OSNMA: unable to store DSM-KROOT metadata in " << d_kroot_file_path << ".meta";
             return false;
         }
 
@@ -4099,7 +4119,7 @@ bool osnma_msg_receiver::store_dsm_kroot_metadata(const std::vector<uint8_t>& ds
     output << "signature_verified_at_gst=" << d_GST_SIS << "\n";
     output << "source=sis-dsm-kroot\n";
 
-    return write_text_file_atomically(kroot_metadata_path(), output.str());
+    return write_text_file_atomically(d_kroot_file_path + ".meta", output.str());
 }
 
 
@@ -4121,13 +4141,13 @@ bool osnma_msg_receiver::store_public_key_metadata(uint8_t pkid, uint8_t npkt, c
     active_public_key.npkt = npkt;
     active_public_key.key_type = d_crypto->get_public_key_type();
     active_public_key.source = source;
-    active_public_key.pem_path = PEMFILE_DEFAULT;
+    active_public_key.pem_path = d_pem_file_path;
     active_public_key.compressed_key = compressed_key;
     active_public_key.fingerprint_sha256 = fingerprint;
     d_material_manager->set_active_public_key(active_public_key);
-    if (!d_material_manager->store_active_public_key_cache(active_public_key))
+    if (d_store_files && !d_material_manager->store_active_public_key_cache(active_public_key))
         {
-            LOG(WARNING) << "Galileo OSNMA: Unable to store Public Key metadata in " << PEMFILE_DEFAULT << ".meta";
+            LOG(WARNING) << "Galileo OSNMA: Unable to store Public Key metadata in " << d_pem_file_path << ".meta";
             return false;
         }
     return true;
@@ -4136,7 +4156,7 @@ bool osnma_msg_receiver::store_public_key_metadata(uint8_t pkid, uint8_t npkt, c
 
 std::pair<std::vector<uint8_t>, uint8_t> osnma_msg_receiver::parse_dsm_kroot() const
 {
-    std::ifstream file(KROOTFILE_DEFAULT, std::ios::binary | std::ios::in);
+    std::ifstream file(d_kroot_file_path, std::ios::binary | std::ios::in);
     if (!file)
         {
             return {std::vector<uint8_t>(), 0};

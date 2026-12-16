@@ -37,8 +37,8 @@ FifoSignalSource::FifoSignalSource(ConfigurationInterface const* configuration,
       item_size_(sizeof(gr_complex)),  // currently output item size is always gr_complex
       fifo_reader_(FifoReader::make(configuration->property(role + ".filename", "./example_capture.dat"s),
           configuration->property(role + ".sample_type", "ishort"s), queue)),
-      dump_(configuration->property(role + ".dump", false)),
-      dump_filename_(configuration->property(role + ".dump_filename", "./data/signal_source.dat"s))
+      dump_(configuration->output_enabled(role + ".dump", false)),
+      dump_filename_(configuration->output_path(role + ".dump_filename", "./data/signal_source.dat"s))
 {
     if (dump_)
         {

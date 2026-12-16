@@ -33,7 +33,7 @@ SignalGenerator::SignalGenerator(const ConfigurationInterface* configuration,
     Concurrent_Queue<pmt::pmt_t>* queue __attribute__((unused))) : role_(role),
                                                                    in_stream_(in_stream),
                                                                    out_stream_(out_stream),
-                                                                   dump_(configuration->property(role + ".dump", false))
+                                                                   dump_(configuration->output_enabled(role + ".dump", false))
 {
     const std::string default_item_type("gr_complex");
     const std::string default_dump_file("./data/gen_source.dat");
@@ -41,7 +41,7 @@ SignalGenerator::SignalGenerator(const ConfigurationInterface* configuration,
     const std::string default_signal("1C");
 
     item_type_ = configuration->property(role + ".item_type", default_item_type);
-    dump_filename_ = configuration->property(role + ".dump_filename", default_dump_file);
+    dump_filename_ = configuration->output_path(role + ".dump_filename", default_dump_file);
 
     const unsigned int fs_in = configuration->property("SignalSource.fs_hz", static_cast<unsigned>(4e6));
     const bool data_flag = configuration->property("SignalSource.data_flag", false);

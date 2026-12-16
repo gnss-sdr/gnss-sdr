@@ -28,6 +28,7 @@
 #include "concurrent_map.h"
 #include "concurrent_queue.h"
 #include "control_thread.h"
+#include "gnss_sdr_create_directory.h"
 #include "gnss_sdr_filesystem.h"
 #include "gnss_sdr_flags.h"
 #include "gnss_sdr_make_unique.h"
@@ -135,9 +136,21 @@ try
         if (GOOGLE_STRIP_LOG == 0)
             {
 #if USE_GLOG_AND_GFLAGS
+                // Logs go to the output directory, if usable, unless --log_dir is given
+                const std::string output_dir(FLAGS_o.empty() ? FLAGS_output_dir : FLAGS_o);
+                if (FLAGS_log_dir.empty() && !output_dir.empty() && gnss_sdr_create_directory(output_dir))
+                    {
+                        FLAGS_log_dir = output_dir;
+                    }
                 google::InitGoogleLogging(argv[0]);
                 if (FLAGS_log_dir.empty())
 #else
+                // Logs go to the output directory, if usable, unless --log_dir is given
+                const std::string output_dir(absl::GetFlag(FLAGS_o).empty() ? absl::GetFlag(FLAGS_output_dir) : absl::GetFlag(FLAGS_o));
+                if (absl::GetFlag(FLAGS_log_dir).empty() && !output_dir.empty() && gnss_sdr_create_directory(output_dir))
+                    {
+                        absl::SetFlag(&FLAGS_log_dir, output_dir);
+                    }
                 absl::InitializeLog();
                 log_sink.Register(absl::GetFlag(FLAGS_log_dir), "gnss-sdr");
                 if (absl::GetFlag(FLAGS_log_dir).empty())
@@ -167,7 +180,7 @@ try
 #endif
                                                   << " does not exist, attempting to create it.\n";
                                         errorlib::error_code ec;
-                                        if (!fs::create_directory(p, ec))
+                                        if (!fs::create_directories(p, ec))
                                             {
 #if USE_GLOG_AND_GFLAGS
                                                 std::cerr << "Could not create the " << FLAGS_log_dir << " folder. GNSS-SDR program ended.\n";

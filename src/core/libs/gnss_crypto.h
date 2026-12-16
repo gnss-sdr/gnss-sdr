@@ -50,6 +50,11 @@ public:
      * Files can be downloaded by registering at https://www.gsc-europa.eu/
      */
     Gnss_Crypto(const std::string& certFilePath, const std::string& merkleTreePath);
+
+    /*!
+     * Same constructor, with the path of the stored Public Key file
+     */
+    Gnss_Crypto(const std::string& certFilePath, const std::string& merkleTreePath, const std::string& pemFilePath);
     ~Gnss_Crypto() noexcept;  //!< Default destructor
 
     bool have_public_key() const;  //!< Returns true if the ECDSA Public Key is already loaded

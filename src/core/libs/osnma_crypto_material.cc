@@ -15,7 +15,6 @@
  */
 
 #include "osnma_crypto_material.h"
-#include "Galileo_OSNMA.h"
 #include "gnss_sdr_filesystem.h"
 #include <pugixml.hpp>
 #include <algorithm>
@@ -364,7 +363,7 @@ Osnma_Crypto_Material_Manager::Osnma_Crypto_Material_Manager(const std::string& 
 
 Osnma_Public_Key_Material Osnma_Crypto_Material_Manager::load_active_public_key_cache(const std::string& expected_fingerprint) const
 {
-    return load_public_key_metadata(PEMFILE_DEFAULT, expected_fingerprint);
+    return load_public_key_metadata(cache_path("OSNMA_PublicKey.pem"), expected_fingerprint);
 }
 
 
@@ -445,7 +444,7 @@ bool Osnma_Crypto_Material_Manager::store_active_public_key_cache(const Osnma_Pu
     Osnma_Public_Key_Material stored_key = key;
     if (stored_key.pem_path.empty())
         {
-            stored_key.pem_path = PEMFILE_DEFAULT;
+            stored_key.pem_path = cache_path("OSNMA_PublicKey.pem");
         }
     return store_public_key_metadata(stored_key);
 }

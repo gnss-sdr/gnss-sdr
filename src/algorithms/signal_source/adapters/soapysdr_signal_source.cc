@@ -75,7 +75,7 @@ SoapysdrSignalSource::SoapysdrSignalSource(const ConfigurationInterface* configu
       in_stream_(in_stream),
       out_stream_(out_stream),
       RF_channels_(configuration->property(role + ".RF_channels", 1)),
-      dump_(configuration->property(role + ".dump", false))
+      dump_(configuration->output_enabled(role + ".dump", false))
 {
     if (item_type_ == "cshort")
         {
@@ -127,7 +127,7 @@ SoapysdrSignalSource::SoapysdrSignalSource(const ConfigurationInterface* configu
             channel_conf.iq_balance_mode = automatic_mode(configuration, channel_key(configuration, role, "auto_iq_balance", i));
             conf.channels.push_back(channel_conf);
 
-            dump_filename_.push_back(configuration->property(numbered_name(role + ".dump_filename", channel_number, ""), numbered_name("./data/signal_source", channel_number, ".dat")));
+            dump_filename_.push_back(configuration->output_path(numbered_name(role + ".dump_filename", channel_number, ""), numbered_name("./data/signal_source", channel_number, ".dat")));
         }
 
     soapysdr_source_ = soapysdr_make_source_sptr(conf, queue);

@@ -140,9 +140,9 @@ Rtklib_Pvt::Rtklib_Pvt(const ConfigurationInterface* configuration,
     const std::string default_nmea_dump_devname("/dev/tty1");
     const std::string default_rtcm_dump_devname("/dev/pts/1");
     DLOG(INFO) << "role " << role;
-    pvt_output_parameters.dump = configuration->property(role + ".dump", false);
-    pvt_output_parameters.dump_filename = configuration->property(role + ".dump_filename", default_dump_filename);
-    pvt_output_parameters.dump_mat = configuration->property(role + ".dump_mat", true);
+    pvt_output_parameters.dump = configuration->output_enabled(role + ".dump", false);
+    pvt_output_parameters.dump_filename = configuration->output_path(role + ".dump_filename", default_dump_filename);
+    pvt_output_parameters.dump_mat = configuration->output_enabled(role + ".dump_mat", true);
 
     pvt_output_parameters.rtk_trace_level = configuration->property(role + ".rtk_trace_level"s, 0);
 
@@ -895,27 +895,27 @@ Rtklib_Pvt::Rtklib_Pvt(const ConfigurationInterface* configuration,
         }
 
     // Outputs
-    const bool default_output_enabled = configuration->property(role + ".output_enabled", true);
+    const bool default_output_enabled = configuration->output_enabled(role + ".output_enabled", true);
     pvt_output_parameters.output_enabled = default_output_enabled;
-    pvt_output_parameters.rinex_output_enabled = configuration->property(role + ".rinex_output_enabled", default_output_enabled);
-    pvt_output_parameters.gpx_output_enabled = configuration->property(role + ".gpx_output_enabled", default_output_enabled);
-    pvt_output_parameters.geojson_output_enabled = configuration->property(role + ".geojson_output_enabled", default_output_enabled);
-    pvt_output_parameters.kml_output_enabled = configuration->property(role + ".kml_output_enabled", default_output_enabled);
-    pvt_output_parameters.xml_output_enabled = configuration->property(role + ".xml_output_enabled", default_output_enabled);
-    pvt_output_parameters.nmea_output_file_enabled = configuration->property(role + ".nmea_output_file_enabled", default_output_enabled);
-    pvt_output_parameters.rtcm_output_file_enabled = configuration->property(role + ".rtcm_output_file_enabled", false);
-    pvt_output_parameters.has_csv_output_enabled = configuration->property(role + ".has_csv_output_enabled", false);
+    pvt_output_parameters.rinex_output_enabled = configuration->output_enabled(role + ".rinex_output_enabled", default_output_enabled);
+    pvt_output_parameters.gpx_output_enabled = configuration->output_enabled(role + ".gpx_output_enabled", default_output_enabled);
+    pvt_output_parameters.geojson_output_enabled = configuration->output_enabled(role + ".geojson_output_enabled", default_output_enabled);
+    pvt_output_parameters.kml_output_enabled = configuration->output_enabled(role + ".kml_output_enabled", default_output_enabled);
+    pvt_output_parameters.xml_output_enabled = configuration->output_enabled(role + ".xml_output_enabled", default_output_enabled);
+    pvt_output_parameters.nmea_output_file_enabled = configuration->output_enabled(role + ".nmea_output_file_enabled", default_output_enabled);
+    pvt_output_parameters.rtcm_output_file_enabled = configuration->output_enabled(role + ".rtcm_output_file_enabled", false);
+    pvt_output_parameters.has_csv_output_enabled = configuration->output_enabled(role + ".has_csv_output_enabled", false);
 
     const std::string default_output_path = configuration->property(role + ".output_path", std::string("."));
-    pvt_output_parameters.output_path = default_output_path;
-    pvt_output_parameters.rinex_output_path = configuration->property(role + ".rinex_output_path", default_output_path);
-    pvt_output_parameters.gpx_output_path = configuration->property(role + ".gpx_output_path", default_output_path);
-    pvt_output_parameters.geojson_output_path = configuration->property(role + ".geojson_output_path", default_output_path);
-    pvt_output_parameters.kml_output_path = configuration->property(role + ".kml_output_path", default_output_path);
-    pvt_output_parameters.xml_output_path = configuration->property(role + ".xml_output_path", default_output_path);
-    pvt_output_parameters.nmea_output_file_path = configuration->property(role + ".nmea_output_file_path", default_output_path);
-    pvt_output_parameters.rtcm_output_file_path = configuration->property(role + ".rtcm_output_file_path", default_output_path);
-    pvt_output_parameters.has_output_file_path = configuration->property(role + ".has_output_file_path", default_output_path);
+    pvt_output_parameters.output_path = configuration->output_path(role + ".output_path", default_output_path);
+    pvt_output_parameters.rinex_output_path = configuration->output_path(role + ".rinex_output_path", default_output_path);
+    pvt_output_parameters.gpx_output_path = configuration->output_path(role + ".gpx_output_path", default_output_path);
+    pvt_output_parameters.geojson_output_path = configuration->output_path(role + ".geojson_output_path", default_output_path);
+    pvt_output_parameters.kml_output_path = configuration->output_path(role + ".kml_output_path", default_output_path);
+    pvt_output_parameters.xml_output_path = configuration->output_path(role + ".xml_output_path", default_output_path);
+    pvt_output_parameters.nmea_output_file_path = configuration->output_path(role + ".nmea_output_file_path", default_output_path);
+    pvt_output_parameters.rtcm_output_file_path = configuration->output_path(role + ".rtcm_output_file_path", default_output_path);
+    pvt_output_parameters.has_output_file_path = configuration->output_path(role + ".has_output_file_path", default_output_path);
 
     // Read PVT MONITOR Configuration
     pvt_output_parameters.monitor_enabled = configuration->property(role + ".enable_monitor", false);
@@ -942,8 +942,8 @@ Rtklib_Pvt::Rtklib_Pvt(const ConfigurationInterface* configuration,
     pvt_output_parameters.max_obs_block_rx_clock_offset_ms = configuration->property(role + ".max_clock_offset_ms", pvt_output_parameters.max_obs_block_rx_clock_offset_ms);
 
     // Source timetag
-    pvt_output_parameters.log_source_timetag = configuration->property(role + ".log_timetag", pvt_output_parameters.log_source_timetag);
-    pvt_output_parameters.log_source_timetag_file = configuration->property(role + ".log_source_timetag_file", pvt_output_parameters.log_source_timetag_file);
+    pvt_output_parameters.log_source_timetag = configuration->output_enabled(role + ".log_timetag", pvt_output_parameters.log_source_timetag);
+    pvt_output_parameters.log_source_timetag_file = configuration->output_path(role + ".log_source_timetag_file", pvt_output_parameters.log_source_timetag_file);
 
     // Use E6 for PVT
     pvt_output_parameters.use_e6_for_pvt = configuration->property(role + ".use_e6_for_pvt", pvt_output_parameters.use_e6_for_pvt);

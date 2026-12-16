@@ -54,7 +54,7 @@ GpsL1CaGaussianTracking::GpsL1CaGaussianTracking(
     int order = configuration->property(role_ + ".order", 2);
     int fs_in_deprecated = configuration->property("GNSS-SDR.internal_fs_hz", 2048000);
     int fs_in = configuration->property("GNSS-SDR.internal_fs_sps", fs_in_deprecated);
-    bool dump = configuration->property(role_ + ".dump", false);
+    bool dump = configuration->output_enabled(role_ + ".dump", false);
     float dll_bw_hz = configuration->property(role_ + ".dll_bw_hz", static_cast<float>(2.0));
 #if USE_GLOG_AND_GFLAGS
     if (FLAGS_dll_bw_hz != 0.0)
@@ -69,7 +69,7 @@ GpsL1CaGaussianTracking::GpsL1CaGaussianTracking(
 #endif
     float early_late_space_chips = configuration->property(role_ + ".early_late_space_chips", static_cast<float>(0.5));
     const std::string default_dump_filename("./track_ch");
-    std::string dump_filename = configuration->property(role_ + ".dump_filename", default_dump_filename);
+    std::string dump_filename = configuration->output_path(role_ + ".dump_filename", default_dump_filename);
     const auto vector_length = static_cast<int>(std::round(fs_in / (GPS_L1_CA_CODE_RATE_CPS / GPS_L1_CA_CODE_LENGTH_CHIPS)));
 
     bool bce_run = configuration->property(role_ + ".bce_run", false);

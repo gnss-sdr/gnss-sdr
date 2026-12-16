@@ -57,7 +57,7 @@ MAX2771EVKITSignalSourceFPGA::MAX2771EVKITSignalSourceFPGA(const ConfigurationIn
       LNA_active_(configuration->property(role + ".LNA_active", false)),
       enable_agc_(configuration->property(role + ".enable_AGC", true)),
       enable_ovf_check_buffer_monitor_active_(true),
-      dump_(configuration->property(role + ".dump", false)),
+      dump_(configuration->output_enabled(role + ".dump", false)),
 #if USE_GLOG_AND_GFLAGS
       rf_shutdown_(configuration->property(role + ".rf_shutdown", FLAGS_rf_shutdown))
 #else
@@ -167,7 +167,7 @@ MAX2771EVKITSignalSourceFPGA::MAX2771EVKITSignalSourceFPGA(const ConfigurationIn
 
     // configure buffer monitor
 
-    std::string dump_filename = configuration->property(role + ".dump_filename", DEFAULT_BUFF_MON_FILENAME);
+    std::string dump_filename = configuration->output_path(role + ".dump_filename", DEFAULT_BUFF_MON_FILENAME);
 
     buffer_monitor_fpga = std::make_shared<Fpga_buffer_monitor>(DEFAULT_NUM_FREQ_BANDS, dump_, dump_filename);
     thread_buffer_monitor = std::thread([&] { run_buffer_monitor_process(); });

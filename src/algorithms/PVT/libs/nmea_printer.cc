@@ -47,6 +47,14 @@ Nmea_Printer::Nmea_Printer(const std::string& filename,
 {
     if (d_flag_nmea_output_file == true)
         {
+            // An absolute file name sets its own folder
+            std::string nmea_name(filename);
+            const fs::path nmea_file(filename);
+            if (nmea_file.is_absolute())
+                {
+                    nmea_base_path = nmea_file.parent_path().string();
+                    nmea_name = nmea_file.filename().string();
+                }
             fs::path full_path(fs::current_path());
             const fs::path p(nmea_base_path);
             if (!fs::exists(p))
@@ -79,7 +87,7 @@ Nmea_Printer::Nmea_Printer(const std::string& filename,
 
             nmea_base_path = nmea_base_path + fs::path::preferred_separator;
 
-            nmea_filename = nmea_base_path + filename;
+            nmea_filename = nmea_base_path + nmea_name;
 
             nmea_file_descriptor.open(nmea_filename.c_str(), std::ios::out);
             if (nmea_file_descriptor.is_open())

@@ -389,29 +389,30 @@ rtklib_pvt_gs::rtklib_pvt_gs(uint32_t nchannels,
 
     std::string dump_ls_pvt_filename = conf_.dump_filename;
 
+    // The dump file name also names the KML, GPX, GeoJSON and RTCM files
+    std::string dump_path;
+    // Get path
+    if (d_dump_filename.find_last_of('/') != std::string::npos)
+        {
+            std::string dump_filename_ = d_dump_filename.substr(d_dump_filename.find_last_of('/') + 1);
+            dump_path = d_dump_filename.substr(0, d_dump_filename.find_last_of('/'));
+            d_dump_filename = std::move(dump_filename_);
+        }
+    else
+        {
+            dump_path = std::string(".");
+        }
+    if (d_dump_filename.empty())
+        {
+            d_dump_filename = "pvt";
+        }
+    // remove extension if any
+    if (d_dump_filename.substr(1).find_last_of('.') != std::string::npos)
+        {
+            d_dump_filename = d_dump_filename.substr(0, d_dump_filename.find_last_of('.'));
+        }
     if (d_dump)
         {
-            std::string dump_path;
-            // Get path
-            if (d_dump_filename.find_last_of('/') != std::string::npos)
-                {
-                    std::string dump_filename_ = d_dump_filename.substr(d_dump_filename.find_last_of('/') + 1);
-                    dump_path = d_dump_filename.substr(0, d_dump_filename.find_last_of('/'));
-                    d_dump_filename = std::move(dump_filename_);
-                }
-            else
-                {
-                    dump_path = std::string(".");
-                }
-            if (d_dump_filename.empty())
-                {
-                    d_dump_filename = "pvt";
-                }
-            // remove extension if any
-            if (d_dump_filename.substr(1).find_last_of('.') != std::string::npos)
-                {
-                    d_dump_filename = d_dump_filename.substr(0, d_dump_filename.find_last_of('.'));
-                }
             dump_ls_pvt_filename = dump_path + fs::path::preferred_separator + d_dump_filename;
             dump_ls_pvt_filename.append(".dat");
             // create directory

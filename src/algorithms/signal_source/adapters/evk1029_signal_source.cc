@@ -114,8 +114,8 @@ Evk1029SignalSource::Evk1029SignalSource(
     unsigned int out_stream,
     Concurrent_Queue<pmt::pmt_t>* queue)
     : SignalSourceBase(configuration, role, "EVK1029_Signal_Source"s),
-      dump_filename_(configuration->property(role + ".dump_filename"s, "./evk1029_signal_source.dat"s)),
-      dump_(configuration->property(role + ".dump"s, false)),
+      dump_filename_(configuration->output_path(role + ".dump_filename"s, "./evk1029_signal_source.dat"s)),
+      dump_(configuration->output_enabled(role + ".dump"s, false)),
       item_size_(sizeof(int8_t)),
       rf_channels_(static_cast<unsigned int>(getRfChannels())),
       enable_throttle_control_(configuration->property(role + ".enable_throttle_control"s, false)),

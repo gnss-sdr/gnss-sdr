@@ -52,9 +52,9 @@ PulseBlankingFilter::PulseBlankingFilter(const ConfigurationInterface* configura
     const double if_aux = configuration->property(role_ + ".if", default_if);
     const double if_ = configuration->property(role_ + ".IF", if_aux);
 
-    dump_filename_ = configuration->property(role_ + ".dump_filename", default_dump_filename);
+    dump_filename_ = configuration->output_path(role_ + ".dump_filename", default_dump_filename);
     item_type_ = configuration->property(role_ + ".item_type", default_item_type);
-    dump_ = configuration->property(role_ + ".dump", false);
+    dump_ = configuration->output_enabled(role_ + ".dump", false);
 
     DLOG(INFO) << "role " << role_;
     size_t item_size;

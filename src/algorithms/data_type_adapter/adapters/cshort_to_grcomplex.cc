@@ -30,13 +30,13 @@ CshortToGrComplex::CshortToGrComplex(const ConfigurationInterface* configuration
     unsigned int out_streams) : role_(std::move(role)),
                                 in_streams_(in_streams),
                                 out_streams_(out_streams),
-                                dump_(configuration->property(role_ + ".dump", false))
+                                dump_(configuration->output_enabled(role_ + ".dump", false))
 {
     const std::string default_dump_filename("./data_type_adapter.dat");
 
     DLOG(INFO) << "role " << role_;
 
-    dump_filename_ = configuration->property(role_ + ".dump_filename", default_dump_filename);
+    dump_filename_ = configuration->output_path(role_ + ".dump_filename", default_dump_filename);
     cshort_to_gr_complex_ = make_cshort_to_gr_complex();
 
     DLOG(INFO) << "data_type_adapter_(" << cshort_to_gr_complex_->unique_id() << ")";

@@ -35,6 +35,9 @@ If defined, path to the file containing the signal samples (overrides the data f
 \fB\-log_dir=\fR\fI<path\-to\-directory>\fR
 If defined, overrides the default directory where logs are saved.
 .TP
+\fB\-o=\fR\fI<path\-to\-directory>\fR or \fB\-output_dir=\fR\fI<path\-to\-directory>\fR
+If defined, directory where output files with a relative path are written (overrides GNSS\-SDR.output_path in the configuration file). Logs are also saved there unless \-log_dir is set.
+.TP
 \fB\-doppler_max=\fR\fI<doppler_max>\fR
 If defined, maximum Doppler value in the search grid, in Hz (overrides the configuration file).
 .TP

@@ -41,6 +41,7 @@
 #include "glonass_gnav_utc_model.h"
 #include "gnss_flowgraph.h"
 #include "gnss_satellite.h"
+#include "gnss_sdr_create_directory.h"
 #include "gnss_sdr_flags.h"
 #include "gnss_sdr_make_unique.h"
 #include "gps_acq_assist.h"                          // for Gps_Acq_Assist
@@ -179,6 +180,30 @@ ControlThread::ControlThread(std::shared_ptr<ConfigurationInterface> configurati
 
 void ControlThread::init()
 {
+    // Set the root directory for the output files with relative paths
+#if USE_GLOG_AND_GFLAGS
+    const std::string output_dir(FLAGS_o.empty() ? FLAGS_output_dir : FLAGS_o);
+#else
+    const std::string output_dir(absl::GetFlag(FLAGS_o).empty() ? absl::GetFlag(FLAGS_output_dir) : absl::GetFlag(FLAGS_o));
+#endif
+    if (!output_dir.empty())
+        {
+            configuration_->set_property("GNSS-SDR.output_path", output_dir);
+        }
+    std::string output_root = configuration_->property("GNSS-SDR.output_path", std::string("."));
+    while (output_root.size() > 1 && output_root.back() == '/')
+        {
+            output_root.erase(output_root.size() - 1);
+        }
+    if (!output_root.empty() && output_root != "." && !gnss_sdr_create_directory(output_root))
+        {
+            const std::string origin(output_dir.empty() ? "GNSS-SDR.output_path in the configuration file" : "the -o or --output_dir flag");
+            std::cerr << "Warning: the output folder " << output_root << ", set with " << origin << ", cannot be created or is not writable.\n"
+                      << "File outputs are disabled.\n";
+            LOG(WARNING) << "The output folder " << output_root << ", set with " << origin << ", cannot be created or is not writable. File outputs are disabled";
+            configuration_->set_property("GNSS-SDR.output_path_usable", "false");
+        }
+
     telecommand_enabled_ = configuration_->property("GNSS-SDR.telecommand_enabled", false);
     // Instantiates a control queue, a GNSS flowgraph, and a control message factory
     control_queue_ = std::make_shared<Concurrent_Queue<pmt::pmt_t>>();
@@ -607,43 +632,43 @@ bool ControlThread::read_assistance_from_XML()
     // return variable (true == succeeded)
     bool ret = false;
     // getting names from the config file, if available
-    std::string eph_xml_filename = configuration_->property("GNSS-SDR.SUPL_gps_ephemeris_xml", eph_default_xml_filename_);
-    std::string utc_xml_filename = configuration_->property("GNSS-SDR.SUPL_gps_utc_model_xml", utc_default_xml_filename_);
-    std::string iono_xml_filename = configuration_->property("GNSS-SDR.SUPL_gps_iono_xml", iono_default_xml_filename_);
-    std::string gal_iono_xml_filename = configuration_->property("GNSS-SDR.SUPL_gal_iono_xml", gal_iono_default_xml_filename_);
-    std::string ref_time_xml_filename = configuration_->property("GNSS-SDR.SUPL_gps_ref_time_xml", ref_time_default_xml_filename_);
-    std::string ref_location_xml_filename = configuration_->property("GNSS-SDR.SUPL_gps_ref_location_xml", ref_location_default_xml_filename_);
-    std::string eph_gal_xml_filename = configuration_->property("GNSS-SDR.SUPL_gal_ephemeris_xml", eph_gal_default_xml_filename_);
-    std::string eph_cnav_xml_filename = configuration_->property("GNSS-SDR.SUPL_gps_cnav_ephemeris_xml", eph_cnav_default_xml_filename_);
-    std::string gal_utc_xml_filename = configuration_->property("GNSS-SDR.SUPL_gal_utc_model_xml", gal_utc_default_xml_filename_);
-    std::string cnav_utc_xml_filename = configuration_->property("GNSS-SDR.SUPL_cnav_utc_model_xml", cnav_utc_default_xml_filename_);
-    std::string eph_glo_xml_filename = configuration_->property("GNSS-SDR.SUPL_glo_ephemeris_xml", eph_glo_gnav_default_xml_filename_);
-    std::string glo_utc_xml_filename = configuration_->property("GNSS-SDR.SUPL_glo_utc_model_xml", glo_utc_default_xml_filename_);
-    std::string gal_almanac_xml_filename = configuration_->property("GNSS-SDR.SUPL_gal_almanac_xml", gal_almanac_default_xml_filename_);
-    std::string gps_almanac_xml_filename = configuration_->property("GNSS-SDR.SUPL_gps_almanac_xml", gps_almanac_default_xml_filename_);
-    const std::string glo_almanac_xml_filename = configuration_->property("GNSS-SDR.AGNSS_glo_almanac_xml", glo_almanac_default_xml_filename_);
-    const std::string eph_bds_xml_filename = configuration_->property("GNSS-SDR.AGNSS_bds_ephemeris_xml", eph_bds_default_xml_filename_);
-    const std::string bds_iono_xml_filename = configuration_->property("GNSS-SDR.AGNSS_bds_iono_xml", bds_iono_default_xml_filename_);
-    const std::string bds_utc_xml_filename = configuration_->property("GNSS-SDR.AGNSS_bds_utc_model_xml", bds_utc_default_xml_filename_);
-    const std::string bds_almanac_xml_filename = configuration_->property("GNSS-SDR.AGNSS_bds_almanac_xml", bds_almanac_default_xml_filename_);
-    const std::string qzss_utc_xml_filename = configuration_->property("GNSS-SDR.AGNSS_qzss_utc_model_xml", qzss_utc_default_xml_filename_);
+    std::string eph_xml_filename = configuration_->output_path("GNSS-SDR.SUPL_gps_ephemeris_xml", eph_default_xml_filename_);
+    std::string utc_xml_filename = configuration_->output_path("GNSS-SDR.SUPL_gps_utc_model_xml", utc_default_xml_filename_);
+    std::string iono_xml_filename = configuration_->output_path("GNSS-SDR.SUPL_gps_iono_xml", iono_default_xml_filename_);
+    std::string gal_iono_xml_filename = configuration_->output_path("GNSS-SDR.SUPL_gal_iono_xml", gal_iono_default_xml_filename_);
+    std::string ref_time_xml_filename = configuration_->output_path("GNSS-SDR.SUPL_gps_ref_time_xml", ref_time_default_xml_filename_);
+    std::string ref_location_xml_filename = configuration_->output_path("GNSS-SDR.SUPL_gps_ref_location_xml", ref_location_default_xml_filename_);
+    std::string eph_gal_xml_filename = configuration_->output_path("GNSS-SDR.SUPL_gal_ephemeris_xml", eph_gal_default_xml_filename_);
+    std::string eph_cnav_xml_filename = configuration_->output_path("GNSS-SDR.SUPL_gps_cnav_ephemeris_xml", eph_cnav_default_xml_filename_);
+    std::string gal_utc_xml_filename = configuration_->output_path("GNSS-SDR.SUPL_gal_utc_model_xml", gal_utc_default_xml_filename_);
+    std::string cnav_utc_xml_filename = configuration_->output_path("GNSS-SDR.SUPL_cnav_utc_model_xml", cnav_utc_default_xml_filename_);
+    std::string eph_glo_xml_filename = configuration_->output_path("GNSS-SDR.SUPL_glo_ephemeris_xml", eph_glo_gnav_default_xml_filename_);
+    std::string glo_utc_xml_filename = configuration_->output_path("GNSS-SDR.SUPL_glo_utc_model_xml", glo_utc_default_xml_filename_);
+    std::string gal_almanac_xml_filename = configuration_->output_path("GNSS-SDR.SUPL_gal_almanac_xml", gal_almanac_default_xml_filename_);
+    std::string gps_almanac_xml_filename = configuration_->output_path("GNSS-SDR.SUPL_gps_almanac_xml", gps_almanac_default_xml_filename_);
+    const std::string glo_almanac_xml_filename = configuration_->output_path("GNSS-SDR.AGNSS_glo_almanac_xml", glo_almanac_default_xml_filename_);
+    const std::string eph_bds_xml_filename = configuration_->output_path("GNSS-SDR.AGNSS_bds_ephemeris_xml", eph_bds_default_xml_filename_);
+    const std::string bds_iono_xml_filename = configuration_->output_path("GNSS-SDR.AGNSS_bds_iono_xml", bds_iono_default_xml_filename_);
+    const std::string bds_utc_xml_filename = configuration_->output_path("GNSS-SDR.AGNSS_bds_utc_model_xml", bds_utc_default_xml_filename_);
+    const std::string bds_almanac_xml_filename = configuration_->output_path("GNSS-SDR.AGNSS_bds_almanac_xml", bds_almanac_default_xml_filename_);
+    const std::string qzss_utc_xml_filename = configuration_->output_path("GNSS-SDR.AGNSS_qzss_utc_model_xml", qzss_utc_default_xml_filename_);
 
     if (configuration_->property("GNSS-SDR.AGNSS_XML_enabled", false) == true)
         {
-            eph_xml_filename = configuration_->property("GNSS-SDR.AGNSS_gps_ephemeris_xml", eph_default_xml_filename_);
-            utc_xml_filename = configuration_->property("GNSS-SDR.AGNSS_gps_utc_model_xml", utc_default_xml_filename_);
-            iono_xml_filename = configuration_->property("GNSS-SDR.AGNSS_gps_iono_xml", iono_default_xml_filename_);
-            gal_iono_xml_filename = configuration_->property("GNSS-SDR.AGNSS_gal_iono_xml", gal_iono_default_xml_filename_);
-            ref_time_xml_filename = configuration_->property("GNSS-SDR.AGNSS_gps_ref_time_xml", ref_time_default_xml_filename_);
-            ref_location_xml_filename = configuration_->property("GNSS-SDR.AGNSS_gps_ref_location_xml", ref_location_default_xml_filename_);
-            eph_gal_xml_filename = configuration_->property("GNSS-SDR.AGNSS_gal_ephemeris_xml", eph_gal_default_xml_filename_);
-            eph_cnav_xml_filename = configuration_->property("GNSS-SDR.AGNSS_gps_cnav_ephemeris_xml", eph_cnav_default_xml_filename_);
-            gal_utc_xml_filename = configuration_->property("GNSS-SDR.AGNSS_gal_utc_model_xml", gal_utc_default_xml_filename_);
-            cnav_utc_xml_filename = configuration_->property("GNSS-SDR.AGNSS_cnav_utc_model_xml", cnav_utc_default_xml_filename_);
-            eph_glo_xml_filename = configuration_->property("GNSS-SDR.AGNSS_glo_ephemeris_xml", eph_glo_gnav_default_xml_filename_);
-            glo_utc_xml_filename = configuration_->property("GNSS-SDR.AGNSS_glo_utc_model_xml", glo_utc_default_xml_filename_);
-            gal_almanac_xml_filename = configuration_->property("GNSS-SDR.AGNSS_gal_almanac_xml", gal_almanac_default_xml_filename_);
-            gps_almanac_xml_filename = configuration_->property("GNSS-SDR.AGNSS_gps_almanac_xml", gps_almanac_default_xml_filename_);
+            eph_xml_filename = configuration_->output_path("GNSS-SDR.AGNSS_gps_ephemeris_xml", eph_default_xml_filename_);
+            utc_xml_filename = configuration_->output_path("GNSS-SDR.AGNSS_gps_utc_model_xml", utc_default_xml_filename_);
+            iono_xml_filename = configuration_->output_path("GNSS-SDR.AGNSS_gps_iono_xml", iono_default_xml_filename_);
+            gal_iono_xml_filename = configuration_->output_path("GNSS-SDR.AGNSS_gal_iono_xml", gal_iono_default_xml_filename_);
+            ref_time_xml_filename = configuration_->output_path("GNSS-SDR.AGNSS_gps_ref_time_xml", ref_time_default_xml_filename_);
+            ref_location_xml_filename = configuration_->output_path("GNSS-SDR.AGNSS_gps_ref_location_xml", ref_location_default_xml_filename_);
+            eph_gal_xml_filename = configuration_->output_path("GNSS-SDR.AGNSS_gal_ephemeris_xml", eph_gal_default_xml_filename_);
+            eph_cnav_xml_filename = configuration_->output_path("GNSS-SDR.AGNSS_gps_cnav_ephemeris_xml", eph_cnav_default_xml_filename_);
+            gal_utc_xml_filename = configuration_->output_path("GNSS-SDR.AGNSS_gal_utc_model_xml", gal_utc_default_xml_filename_);
+            cnav_utc_xml_filename = configuration_->output_path("GNSS-SDR.AGNSS_cnav_utc_model_xml", cnav_utc_default_xml_filename_);
+            eph_glo_xml_filename = configuration_->output_path("GNSS-SDR.AGNSS_glo_ephemeris_xml", eph_glo_gnav_default_xml_filename_);
+            glo_utc_xml_filename = configuration_->output_path("GNSS-SDR.AGNSS_glo_utc_model_xml", glo_utc_default_xml_filename_);
+            gal_almanac_xml_filename = configuration_->output_path("GNSS-SDR.AGNSS_gal_almanac_xml", gal_almanac_default_xml_filename_);
+            gps_almanac_xml_filename = configuration_->output_path("GNSS-SDR.AGNSS_gps_almanac_xml", gps_almanac_default_xml_filename_);
         }
 
     std::cout << "Trying to read GNSS ephemeris from XML file(s)...\n";
@@ -1125,14 +1150,18 @@ void ControlThread::request_supl_lpp_assistance()
               << (client.gps_time.valid ? ", reference time" : "")
               << (client.gps_ref_loc.valid ? ", reference location" : "");
 
+    if (!configuration_->property("GNSS-SDR.output_path_usable", true))
+        {
+            return;
+        }
     // Cache for later runs: the files read_assistance_from_XML() reads
-    const std::string eph_gal_xml_filename = configuration_->property("GNSS-SDR.SUPL_gal_ephemeris_xml", eph_gal_default_xml_filename_);
+    const std::string eph_gal_xml_filename = configuration_->output_path("GNSS-SDR.SUPL_gal_ephemeris_xml", eph_gal_default_xml_filename_);
     const auto separator = eph_gal_xml_filename.find_last_of("/\\");
     const std::string gal_directory = separator == std::string::npos ? std::string() : eph_gal_xml_filename.substr(0, separator + 1);
     bool saved = true;
     if (!client.gps_ephemeris_map.empty())
         {
-            saved = client.save_ephemeris_map_xml(configuration_->property("GNSS-SDR.SUPL_gps_ephemeris_xml", eph_default_xml_filename_), client.gps_ephemeris_map) && saved;
+            saved = client.save_ephemeris_map_xml(configuration_->output_path("GNSS-SDR.SUPL_gps_ephemeris_xml", eph_default_xml_filename_), client.gps_ephemeris_map) && saved;
         }
     // The Galileo ephemeris files hold the week number plus 1024
     std::map<int, Galileo_Ephemeris> gal_inav_map = client.gal_ephemeris_map;
@@ -1155,63 +1184,63 @@ void ControlThread::request_supl_lpp_assistance()
         }
     if (!client.glonass_gnav_ephemeris_map.empty())
         {
-            saved = client.save_gnav_ephemeris_map_xml(configuration_->property("GNSS-SDR.SUPL_glo_ephemeris_xml", eph_glo_gnav_default_xml_filename_), client.glonass_gnav_ephemeris_map) && saved;
+            saved = client.save_gnav_ephemeris_map_xml(configuration_->output_path("GNSS-SDR.SUPL_glo_ephemeris_xml", eph_glo_gnav_default_xml_filename_), client.glonass_gnav_ephemeris_map) && saved;
         }
     if (!client.gps_almanac_map.empty())
         {
-            saved = client.save_gps_almanac_xml(configuration_->property("GNSS-SDR.SUPL_gps_almanac_xml", gps_almanac_default_xml_filename_), client.gps_almanac_map) && saved;
+            saved = client.save_gps_almanac_xml(configuration_->output_path("GNSS-SDR.SUPL_gps_almanac_xml", gps_almanac_default_xml_filename_), client.gps_almanac_map) && saved;
         }
     if (!client.glonass_gnav_almanac_map.empty())
         {
-            saved = client.save_glo_gnav_almanac_xml(configuration_->property("GNSS-SDR.AGNSS_glo_almanac_xml", glo_almanac_default_xml_filename_), client.glonass_gnav_almanac_map) && saved;
+            saved = client.save_glo_gnav_almanac_xml(configuration_->output_path("GNSS-SDR.AGNSS_glo_almanac_xml", glo_almanac_default_xml_filename_), client.glonass_gnav_almanac_map) && saved;
         }
     if (!client.bds_dnav_ephemeris_map.empty())
         {
-            saved = client.save_bds_dnav_ephemeris_map_xml(configuration_->property("GNSS-SDR.AGNSS_bds_ephemeris_xml", eph_bds_default_xml_filename_), client.bds_dnav_ephemeris_map) && saved;
+            saved = client.save_bds_dnav_ephemeris_map_xml(configuration_->output_path("GNSS-SDR.AGNSS_bds_ephemeris_xml", eph_bds_default_xml_filename_), client.bds_dnav_ephemeris_map) && saved;
         }
     if (!client.bds_dnav_almanac_map.empty())
         {
-            saved = client.save_bds_dnav_almanac_xml(configuration_->property("GNSS-SDR.AGNSS_bds_almanac_xml", bds_almanac_default_xml_filename_), client.bds_dnav_almanac_map) && saved;
+            saved = client.save_bds_dnav_almanac_xml(configuration_->output_path("GNSS-SDR.AGNSS_bds_almanac_xml", bds_almanac_default_xml_filename_), client.bds_dnav_almanac_map) && saved;
         }
     if (client.bds_dnav_iono.valid)
         {
-            saved = client.save_bds_dnav_iono_xml(configuration_->property("GNSS-SDR.AGNSS_bds_iono_xml", bds_iono_default_xml_filename_), client.bds_dnav_iono) && saved;
+            saved = client.save_bds_dnav_iono_xml(configuration_->output_path("GNSS-SDR.AGNSS_bds_iono_xml", bds_iono_default_xml_filename_), client.bds_dnav_iono) && saved;
         }
     if (client.bds_dnav_utc.valid)
         {
-            saved = client.save_bds_dnav_utc_xml(configuration_->property("GNSS-SDR.AGNSS_bds_utc_model_xml", bds_utc_default_xml_filename_), client.bds_dnav_utc) && saved;
+            saved = client.save_bds_dnav_utc_xml(configuration_->output_path("GNSS-SDR.AGNSS_bds_utc_model_xml", bds_utc_default_xml_filename_), client.bds_dnav_utc) && saved;
         }
     if (client.qzss_utc.valid)
         {
-            saved = client.save_qzss_utc_xml(configuration_->property("GNSS-SDR.AGNSS_qzss_utc_model_xml", qzss_utc_default_xml_filename_), client.qzss_utc) && saved;
+            saved = client.save_qzss_utc_xml(configuration_->output_path("GNSS-SDR.AGNSS_qzss_utc_model_xml", qzss_utc_default_xml_filename_), client.qzss_utc) && saved;
         }
     if (client.gps_iono.valid)
         {
-            saved = client.save_iono_xml(configuration_->property("GNSS-SDR.SUPL_gps_iono_xml", iono_default_xml_filename_), client.gps_iono) && saved;
+            saved = client.save_iono_xml(configuration_->output_path("GNSS-SDR.SUPL_gps_iono_xml", iono_default_xml_filename_), client.gps_iono) && saved;
         }
     if (client.gps_utc.valid)
         {
-            saved = client.save_utc_xml(configuration_->property("GNSS-SDR.SUPL_gps_utc_model_xml", utc_default_xml_filename_), client.gps_utc) && saved;
+            saved = client.save_utc_xml(configuration_->output_path("GNSS-SDR.SUPL_gps_utc_model_xml", utc_default_xml_filename_), client.gps_utc) && saved;
         }
     if (client.gal_iono.valid)
         {
-            saved = client.save_gal_iono_xml(configuration_->property("GNSS-SDR.SUPL_gal_iono_xml", gal_iono_default_xml_filename_), client.gal_iono) && saved;
+            saved = client.save_gal_iono_xml(configuration_->output_path("GNSS-SDR.SUPL_gal_iono_xml", gal_iono_default_xml_filename_), client.gal_iono) && saved;
         }
     if (client.gal_utc.flag_utc_model)
         {
-            saved = client.save_gal_utc_xml(configuration_->property("GNSS-SDR.SUPL_gal_utc_model_xml", gal_utc_default_xml_filename_), client.gal_utc) && saved;
+            saved = client.save_gal_utc_xml(configuration_->output_path("GNSS-SDR.SUPL_gal_utc_model_xml", gal_utc_default_xml_filename_), client.gal_utc) && saved;
         }
     if (client.glo_gnav_utc.valid)
         {
-            saved = client.save_glo_utc_xml(configuration_->property("GNSS-SDR.SUPL_glo_utc_model_xml", glo_utc_default_xml_filename_), client.glo_gnav_utc) && saved;
+            saved = client.save_glo_utc_xml(configuration_->output_path("GNSS-SDR.SUPL_glo_utc_model_xml", glo_utc_default_xml_filename_), client.glo_gnav_utc) && saved;
         }
     if (client.gps_ref_loc.valid)
         {
-            saved = client.save_ref_location_xml(configuration_->property("GNSS-SDR.SUPL_gps_ref_location_xml", ref_location_default_xml_filename_), agnss_ref_location_) && saved;
+            saved = client.save_ref_location_xml(configuration_->output_path("GNSS-SDR.SUPL_gps_ref_location_xml", ref_location_default_xml_filename_), agnss_ref_location_) && saved;
         }
     if (client.gps_time.valid)
         {
-            saved = client.save_ref_time_xml(configuration_->property("GNSS-SDR.SUPL_gps_ref_time_xml", ref_time_default_xml_filename_), agnss_ref_time_) && saved;
+            saved = client.save_ref_time_xml(configuration_->output_path("GNSS-SDR.SUPL_gps_ref_time_xml", ref_time_default_xml_filename_), agnss_ref_time_) && saved;
         }
     if (!saved)
         {
@@ -1291,6 +1320,7 @@ void ControlThread::assist_GNSS()
 #if USE_SUPL_LPP
                     request_supl_lpp_assistance();
 #else
+                    const bool save_xml = configuration_->property("GNSS-SDR.output_path_usable", true);
                     // Request ephemeris from SUPL server
                     supl_client_ephemeris_.request = 1;
                     std::cout << "SUPL: Try to read GPS ephemeris data from SUPL server...\n";
@@ -1307,12 +1337,12 @@ void ControlThread::assist_GNSS()
                                     flowgraph_->send_telemetry_msg(pmt::make_any(tmp_obj));
                                 }
                             // Save ephemeris to XML file
-                            const std::string eph_xml_filename = configuration_->property("GNSS-SDR.SUPL_gps_ephemeris_xml", eph_default_xml_filename_);
-                            if (supl_client_ephemeris_.save_ephemeris_map_xml(eph_xml_filename, supl_client_ephemeris_.gps_ephemeris_map) == true)
+                            const std::string eph_xml_filename = configuration_->output_path("GNSS-SDR.SUPL_gps_ephemeris_xml", eph_default_xml_filename_);
+                            if (save_xml && supl_client_ephemeris_.save_ephemeris_map_xml(eph_xml_filename, supl_client_ephemeris_.gps_ephemeris_map) == true)
                                 {
                                     std::cout << "SUPL: XML ephemeris data file created\n";
                                 }
-                            else
+                            else if (save_xml)
                                 {
                                     std::cout << "SUPL: Failed to create XML ephemeris data file\n";
                                 }
@@ -1344,7 +1374,10 @@ void ControlThread::assist_GNSS()
                                     tmp_obj->from_startup_load = true;
                                     flowgraph_->send_telemetry_msg(pmt::make_any(tmp_obj));
                                 }
-                            supl_client_ephemeris_.save_gps_almanac_xml("gps_almanac_map.xml", supl_client_ephemeris_.gps_almanac_map);
+                            if (save_xml)
+                                {
+                                    supl_client_ephemeris_.save_gps_almanac_xml("gps_almanac_map.xml", supl_client_ephemeris_.gps_almanac_map);
+                                }
                             if (supl_client_ephemeris_.gps_iono.valid == true)
                                 {
                                     std::cout << "SUPL: Received GPS Ionosphere model parameters\n";
@@ -1358,21 +1391,21 @@ void ControlThread::assist_GNSS()
                                     flowgraph_->send_telemetry_msg(pmt::make_any(tmp_obj));
                                 }
                             // Save iono and UTC model data to xml file
-                            const std::string iono_xml_filename = configuration_->property("GNSS-SDR.SUPL_gps_iono_xml", iono_default_xml_filename_);
-                            if (supl_client_ephemeris_.save_iono_xml(iono_xml_filename, supl_client_ephemeris_.gps_iono) == true)
+                            const std::string iono_xml_filename = configuration_->output_path("GNSS-SDR.SUPL_gps_iono_xml", iono_default_xml_filename_);
+                            if (save_xml && supl_client_ephemeris_.save_iono_xml(iono_xml_filename, supl_client_ephemeris_.gps_iono) == true)
                                 {
                                     std::cout << "SUPL: Iono data file created\n";
                                 }
-                            else
+                            else if (save_xml)
                                 {
                                     std::cout << "SUPL: Failed to create Iono data file\n";
                                 }
-                            const std::string utc_xml_filename = configuration_->property("GNSS-SDR.SUPL_gps_utc_model_xml", utc_default_xml_filename_);
-                            if (supl_client_ephemeris_.save_utc_xml(utc_xml_filename, supl_client_ephemeris_.gps_utc) == true)
+                            const std::string utc_xml_filename = configuration_->output_path("GNSS-SDR.SUPL_gps_utc_model_xml", utc_default_xml_filename_);
+                            if (save_xml && supl_client_ephemeris_.save_utc_xml(utc_xml_filename, supl_client_ephemeris_.gps_utc) == true)
                                 {
                                     std::cout << "SUPL: UTC model data file created\n";
                                 }
-                            else
+                            else if (save_xml)
                                 {
                                     std::cout << "SUPL: Failed to create UTC model data file\n";
                                 }
@@ -1403,7 +1436,10 @@ void ControlThread::assist_GNSS()
                                     agnss_ref_location_ = supl_client_acquisition_.gps_ref_loc;
                                     const std::shared_ptr<Agnss_Ref_Location> tmp_obj = std::make_shared<Agnss_Ref_Location>(agnss_ref_location_);
                                     flowgraph_->send_telemetry_msg(pmt::make_any(tmp_obj));
-                                    supl_client_acquisition_.save_ref_location_xml("agnss_ref_location.xml", agnss_ref_location_);
+                                    if (save_xml)
+                                        {
+                                            supl_client_acquisition_.save_ref_location_xml("agnss_ref_location.xml", agnss_ref_location_);
+                                        }
                                 }
                             if (supl_client_acquisition_.gps_time.valid == true)
                                 {
@@ -1411,7 +1447,10 @@ void ControlThread::assist_GNSS()
                                     agnss_ref_time_ = supl_client_acquisition_.gps_time;
                                     const std::shared_ptr<Agnss_Ref_Time> tmp_obj = std::make_shared<Agnss_Ref_Time>(agnss_ref_time_);
                                     flowgraph_->send_telemetry_msg(pmt::make_any(tmp_obj));
-                                    supl_client_acquisition_.save_ref_time_xml("agnss_ref_time.xml", agnss_ref_time_);
+                                    if (save_xml)
+                                        {
+                                            supl_client_acquisition_.save_ref_time_xml("agnss_ref_time.xml", agnss_ref_time_);
+                                        }
                                 }
                         }
                     else

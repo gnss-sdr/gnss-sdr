@@ -40,7 +40,7 @@ PocketSdrSignalSource::PocketSdrSignalSource(const ConfigurationInterface* confi
     Concurrent_Queue<pmt::pmt_t>* queue)
     : SignalSourceBase(configuration, role, "Pocket_SDR_Signal_Source"s),
       item_type_(configuration->property(role + ".item_type", std::string("gr_complex"))),
-      dump_filename_(configuration->property(role + ".dump_filename", std::string("./data/signal_source.dat"))),
+      dump_filename_(configuration->output_path(role + ".dump_filename", std::string("./data/signal_source.dat"))),
       conf_file_(configuration->property(role + ".conf_file", std::string())),
       sampling_frequency_(configuration->property(role + ".sampling_frequency", 0.0)),
       freq_(configuration->property(role + ".freq", FREQ1)),
@@ -48,7 +48,7 @@ PocketSdrSignalSource::PocketSdrSignalSource(const ConfigurationInterface* confi
       in_stream_(in_stream),
       out_stream_(out_stream),
       channel_(configuration->property(role + ".channel", 1)),
-      dump_(configuration->property(role + ".dump", false))
+      dump_(configuration->output_enabled(role + ".dump", false))
 {
     if (item_type_ != "gr_complex")
         {

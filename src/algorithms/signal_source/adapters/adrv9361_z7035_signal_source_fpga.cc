@@ -77,7 +77,7 @@ Adrv9361z7035SignalSourceFPGA::Adrv9361z7035SignalSourceFPGA(const Configuration
       rx2_enable_(configuration->property(role + ".rx2_enable", true)),
       enable_dynamic_bit_selection_(configuration->property(role + ".enable_dynamic_bit_selection", true)),
       enable_ovf_check_buffer_monitor_active_(true),
-      dump_(configuration->property(role + ".dump", false)),
+      dump_(configuration->output_enabled(role + ".dump", false)),
 #if USE_GLOG_AND_GFLAGS
       rf_shutdown_(configuration->property(role + ".rf_shutdown", FLAGS_rf_shutdown))
 #else
@@ -242,7 +242,7 @@ Adrv9361z7035SignalSourceFPGA::Adrv9361z7035SignalSourceFPGA(const Configuration
                 }
         }
 
-    std::string dump_filename = configuration->property(role + ".dump_filename", DEFAULT_DUMP_FILENAME);
+    std::string dump_filename = configuration->output_path(role + ".dump_filename", DEFAULT_DUMP_FILENAME);
 
     buffer_monitor_fpga = std::make_shared<Fpga_buffer_monitor>(num_freq_bands, dump_, dump_filename);
     thread_buffer_monitor = std::thread([&] { run_buffer_monitor_process(); });

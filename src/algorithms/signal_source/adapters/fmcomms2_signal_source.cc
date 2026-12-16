@@ -44,7 +44,7 @@ Fmcomms2SignalSource::Fmcomms2SignalSource(const ConfigurationInterface *configu
     Concurrent_Queue<pmt::pmt_t> *queue)
     : SignalSourceBase(configuration, role, "Fmcomms2_Signal_Source"s),
       item_type_(configuration->property(role + ".item_type", std::string("gr_complex"))),
-      dump_filename_(configuration->property(role + ".dump_filename", std::string("./data/signal_source.dat"))),
+      dump_filename_(configuration->output_path(role + ".dump_filename", std::string("./data/signal_source.dat"))),
       uri_(configuration->property(role + ".device_address", std::string("192.168.2.1"))),
       gain_mode_rx1_(configuration->property(role + ".gain_mode_rx1", default_gain_mode)),
       gain_mode_rx2_(configuration->property(role + ".gain_mode_rx2", default_gain_mode)),
@@ -82,7 +82,7 @@ Fmcomms2SignalSource::Fmcomms2SignalSource(const ConfigurationInterface *configu
 #else
       rf_shutdown_(configuration->property(role + ".rf_shutdown", absl::GetFlag(FLAGS_rf_shutdown))),
 #endif
-      dump_(configuration->property(role + ".dump", false))
+      dump_(configuration->output_enabled(role + ".dump", false))
 {
     if (filter_auto_)
         {

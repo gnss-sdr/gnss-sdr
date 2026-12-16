@@ -34,11 +34,11 @@ HybridObservables::HybridObservables(const ConfigurationInterface* configuration
     unsigned int out_streams) : role_(role),
                                 in_streams_(in_streams),
                                 out_streams_(out_streams),
-                                dump_(configuration->property(role + ".dump", false)),
-                                dump_mat_(configuration->property(role + ".dump_mat", true))
+                                dump_(configuration->output_enabled(role + ".dump", false)),
+                                dump_mat_(configuration->output_enabled(role + ".dump_mat", true))
 {
     const std::string default_dump_filename("./observables.dat");
-    dump_filename_ = configuration->property(role + ".dump_filename", default_dump_filename);
+    dump_filename_ = configuration->output_path(role + ".dump_filename", default_dump_filename);
 
     Obs_Conf conf{};
     conf.dump = dump_;

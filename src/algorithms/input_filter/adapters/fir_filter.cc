@@ -159,8 +159,8 @@ void FirFilter::init()
     input_item_type_ = config_->property(role_ + ".input_item_type", default_input_item_type);
     output_item_type_ = config_->property(role_ + ".output_item_type", default_output_item_type);
     taps_item_type_ = config_->property(role_ + ".taps_item_type", default_taps_item_type);
-    dump_ = config_->property(role_ + ".dump", false);
-    dump_filename_ = config_->property(role_ + ".dump_filename", default_dump_filename);
+    dump_ = config_->output_enabled(role_ + ".dump", false);
+    dump_filename_ = config_->output_path(role_ + ".dump_filename", default_dump_filename);
 
     std::vector<double> bands;
     std::vector<double> ampl;

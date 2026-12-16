@@ -36,7 +36,7 @@ FreqXlatingFirFilter::FreqXlatingFirFilter(const ConfigurationInterface* configu
     : role_(std::move(role)),
       in_streams_(in_streams),
       out_streams_(out_streams),
-      dump_(configuration->property(role_ + ".dump", false))
+      dump_(configuration->output_enabled(role_ + ".dump", false))
 {
     const std::string default_input_item_type("gr_complex");
     const std::string default_output_item_type("gr_complex");
@@ -57,7 +57,7 @@ FreqXlatingFirFilter::FreqXlatingFirFilter(const ConfigurationInterface* configu
     const unsigned int number_of_bands = configuration->property(role_ + ".number_of_bands", default_number_of_bands);
     const std::string filter_type = configuration->property(role_ + ".filter_type", default_filter_type);
 
-    dump_filename_ = configuration->property(role_ + ".dump_filename", default_dump_filename);
+    dump_filename_ = configuration->output_path(role_ + ".dump_filename", default_dump_filename);
     input_item_type_ = configuration->property(role_ + ".input_item_type", default_input_item_type);
     output_item_type_ = configuration->property(role_ + ".output_item_type", default_output_item_type);
     taps_item_type_ = configuration->property(role_ + ".taps_item_type", default_taps_item_type);

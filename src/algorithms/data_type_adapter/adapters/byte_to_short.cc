@@ -31,7 +31,7 @@ ByteToShort::ByteToShort(const ConfigurationInterface* configuration,
     unsigned int out_streams) : role_(std::move(role)),
                                 in_streams_(in_streams),
                                 out_streams_(out_streams),
-                                dump_(configuration->property(role_ + ".dump", false))
+                                dump_(configuration->output_enabled(role_ + ".dump", false))
 {
     const std::string default_input_item_type("byte");
     const std::string default_output_item_type("short");
@@ -40,7 +40,7 @@ ByteToShort::ByteToShort(const ConfigurationInterface* configuration,
     DLOG(INFO) << "role " << role_;
 
     input_item_type_ = configuration->property(role_ + ".input_item_type", default_input_item_type);
-    dump_filename_ = configuration->property(role_ + ".dump_filename", default_dump_filename);
+    dump_filename_ = configuration->output_path(role_ + ".dump_filename", default_dump_filename);
 
     gr_char_to_short_ = gr::blocks::char_to_short::make();
 

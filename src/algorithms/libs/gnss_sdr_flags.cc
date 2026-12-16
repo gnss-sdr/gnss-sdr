@@ -26,6 +26,12 @@ DEFINE_string(c, "-", "Path to the configuration file (if set, overrides --confi
 DEFINE_string(config_file, std::string(GNSSSDR_INSTALL_DIR "/share/gnss-sdr/conf/default.conf"),
     "Path to the configuration file.");
 
+DEFINE_string(o, "",
+    "If defined, directory for the output files with relative paths (overrides the configuration file and --output_dir).");
+
+DEFINE_string(output_dir, "",
+    "If defined, directory for the output files with relative paths (overrides GNSS-SDR.output_path in the configuration file).");
+
 DEFINE_string(s, "-",
     "If defined, path to the file containing the signal samples (overrides the configuration file and --signal_source).");
 
@@ -239,6 +245,8 @@ DEFINE_validator(carrier_smoothing_factor, &ValidateCarrierSmoothingFactor);
 ABSL_FLAG(std::string, c, "-", "Path to the configuration file (if set, overrides --config_file).");
 ABSL_FLAG(std::string, config_file, std::string(GNSSSDR_INSTALL_DIR "/share/gnss-sdr/conf/default.conf"), "Path to the configuration file.");
 ABSL_FLAG(std::string, log_dir, "", "Directory for log files");
+ABSL_FLAG(std::string, o, "", "If defined, directory for the output files with relative paths (overrides the configuration file and --output_dir).");
+ABSL_FLAG(std::string, output_dir, "", "If defined, directory for the output files with relative paths (overrides GNSS-SDR.output_path in the configuration file).");
 ABSL_FLAG(std::string, s, "-", "If defined, path to the file containing the signal samples (overrides the configuration file and --signal_source).");
 ABSL_FLAG(std::string, signal_source, "-", "If defined, path to the file containing the signal samples (overrides the configuration file).");
 ABSL_FLAG(std::string, timestamp_source, "-", "If defined, path to the file containing the signal timestamp data (overrides the configuration file).");

@@ -39,7 +39,7 @@ BladerfSignalSource::BladerfSignalSource(const ConfigurationInterface* configura
     Concurrent_Queue<pmt::pmt_t>* queue)
     : SignalSourceBase(configuration, role, "Bladerf_Signal_Source"s),
       item_type_(configuration->property(role + ".item_type", std::string("gr_complex"))),
-      dump_filename_(configuration->property(role + ".dump_filename", std::string("./data/signal_source.dat"))),
+      dump_filename_(configuration->output_path(role + ".dump_filename", std::string("./data/signal_source.dat"))),
       bladerf_args_(configuration->property(role + ".bladerf_args", std::string())),
       device_serial_(configuration->property(role + ".device_serial", std::string())),
       sample_rate_(configuration->property(role + ".sampling_frequency", 2.0e6)),
@@ -55,7 +55,7 @@ BladerfSignalSource::BladerfSignalSource(const ConfigurationInterface* configura
       stream_timeout_ms_(configuration->property(role + ".stream_timeout_ms", 3000u)),
       agc_enabled_(configuration->property(role + ".AGC_enabled", false)),
       rx_bias_tee_(configuration->property(role + ".rx_bias_tee", false)),
-      dump_(configuration->property(role + ".dump", false))
+      dump_(configuration->output_enabled(role + ".dump", false))
 {
     if (item_type_ != "gr_complex")
         {

@@ -43,7 +43,9 @@
 DECLARE_string(c);            //!< Path to the configuration file.
 DECLARE_string(config_file);  //!< Path to the configuration file.
 
-DECLARE_string(log_dir);  //!< Path to the folder in which logging will be stored.
+DECLARE_string(log_dir);     //!< Path to the folder in which logging will be stored.
+DECLARE_string(o);           //!< Path to the folder for output files with relative paths.
+DECLARE_string(output_dir);  //!< Path to the folder for output files with relative paths.
 
 // Declare flags for signal sources
 DECLARE_string(s);                 //!< Path to the file containing the signal samples.
@@ -77,7 +79,9 @@ DECLARE_bool(keyboard);         //!< If set to false, disables the keyboard list
 ABSL_DECLARE_FLAG(std::string, c);            //!< Path to the configuration file.
 ABSL_DECLARE_FLAG(std::string, config_file);  //!< Path to the configuration file.
 
-ABSL_DECLARE_FLAG(std::string, log_dir);  //!< Path to the folder in which logging will be stored.
+ABSL_DECLARE_FLAG(std::string, log_dir);     //!< Path to the folder in which logging will be stored.
+ABSL_DECLARE_FLAG(std::string, o);           //!< Path to the folder for output files with relative paths.
+ABSL_DECLARE_FLAG(std::string, output_dir);  //!< Path to the folder for output files with relative paths.
 
 // Declare flags for signal sources
 ABSL_DECLARE_FLAG(std::string, s);                 //!< Path to the file containing the signal samples.

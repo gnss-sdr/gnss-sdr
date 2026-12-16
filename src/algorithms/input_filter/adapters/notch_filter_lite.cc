@@ -35,7 +35,7 @@ NotchFilterLite::NotchFilterLite(const ConfigurationInterface* configuration,
     : role_(role),
       in_streams_(in_streams),
       out_streams_(out_streams),
-      dump_(configuration->property(role + ".dump", false))
+      dump_(configuration->output_enabled(role + ".dump", false))
 {
     const std::string default_item_type("gr_complex");
     const std::string default_dump_file("./input_filter.dat");
@@ -54,7 +54,7 @@ NotchFilterLite::NotchFilterLite(const ConfigurationInterface* configuration,
     const int n_segments_est = configuration->property(role + ".segments_est", default_n_segments_est);
     const int n_segments_reset = configuration->property(role + ".segments_reset", default_n_segments_reset);
 
-    dump_filename_ = configuration->property(role + ".dump_filename", default_dump_file);
+    dump_filename_ = configuration->output_path(role + ".dump_filename", default_dump_file);
     item_type_ = configuration->property(role + ".item_type", default_item_type);
 
     int n_segments_coeff = static_cast<int>((samp_freq / coeff_rate) / static_cast<float>(length_));

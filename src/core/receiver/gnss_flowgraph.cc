@@ -219,7 +219,10 @@ void GNSSFlowgraph::init()
                 {
                     LOG(WARNING) << "Unknown GNSS-SDR.osnma_mode=" << osnma_mode << ". Falling back to default mode.";
                 }
-            osnma_rx_ = osnma_msg_receiver_make(certFilePath, merKleTreePath, strict_mode, replay_mode);
+            // The Public Key and DSM-KROOT files stored by OSNMA go to the output folder
+            const auto osnma_storage_dir = configuration_->property("GNSS-SDR.output_path", std::string("."));
+            const bool osnma_store_files = configuration_->property("GNSS-SDR.output_path_usable", true);
+            osnma_rx_ = osnma_msg_receiver_make(certFilePath, merKleTreePath, strict_mode, replay_mode, osnma_storage_dir, osnma_store_files);
         }
     else
         {
@@ -533,9 +536,9 @@ void GNSSFlowgraph::connect()
 
     connected_ = true;
     LOG(INFO) << "Flowgraph connected";
-    if (configuration_->property("GNSS-SDR.dump_flowgraph", false))
+    if (configuration_->output_enabled("GNSS-SDR.dump_flowgraph", false))
         {
-            const auto dump_file = configuration_->property("GNSS-SDR.flowgraph_dump_filename", std::string("flowgraph.dot"));
+            const auto dump_file = configuration_->output_path("GNSS-SDR.flowgraph_dump_filename", std::string("flowgraph.dot"));
             std::ofstream file(dump_file);
             file << gr::dot_graph(top_block_);
             file.close();

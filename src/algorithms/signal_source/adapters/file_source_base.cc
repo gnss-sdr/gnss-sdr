@@ -51,7 +51,7 @@ FileSourceBase::FileSourceBase(ConfigurationInterface const* configuration, std:
       queue_(queue),
       role_(role),
       filename_(configuration->property(role_ + ".filename"s, "./example_capture.dat"s)),
-      dump_filename_(configuration->property(role_ + ".dump_filename"s, "./my_capture.dat"s)),
+      dump_filename_(configuration->output_path(role_ + ".dump_filename"s, "./my_capture.dat"s)),
       item_type_(configuration->property(role_ + ".item_type"s, std::move(default_item_type))),
       item_size_(0),
       header_size_(configuration->property(role_ + ".header_size"s, uint64_t(0))),
@@ -62,7 +62,7 @@ FileSourceBase::FileSourceBase(ConfigurationInterface const* configuration, std:
       is_complex_(false),
       repeat_(configuration->property(role_ + ".repeat"s, false)),
       enable_throttle_control_(configuration->property(role_ + ".enable_throttle_control"s, false)),
-      dump_(configuration->property(role_ + ".dump"s, false)),
+      dump_(configuration->output_enabled(role_ + ".dump"s, false)),
       sensor_data_source_configuration_(configuration)
 {
     minimum_tail_s_ = std::max(configuration->property("Acquisition_1C.coherent_integration_time_ms", 0.0) * 0.001 * 2.0, minimum_tail_s_);

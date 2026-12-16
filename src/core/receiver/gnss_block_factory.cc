@@ -769,8 +769,8 @@ std::unique_ptr<TelemetryDecoderInterface> get_tlm_block(
     else if (implementation == "SBAS_L1_Telemetry_Decoder")
         {
             telemetry = sbas_l1_make_telemetry_decoder_gs(
-                configuration != nullptr ? configuration->property(role + ".dump", false) : false,
-                configuration != nullptr ? configuration->property(role + ".dump_filename", std::string()) : std::string());
+                configuration != nullptr ? configuration->output_enabled(role + ".dump", false) : false,
+                configuration != nullptr ? configuration->output_path(role + ".dump_filename", std::string()) : std::string());
         }
     else if (implementation == "Galileo_E5a_Telemetry_Decoder")
         {

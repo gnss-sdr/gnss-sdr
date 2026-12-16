@@ -39,12 +39,12 @@ LabsatSignalSource::LabsatSignalSource(const ConfigurationInterface* configurati
       in_stream_(in_stream),
       out_stream_(out_stream),
       enable_throttle_control_(configuration->property(role + ".enable_throttle_control", false)),
-      dump_(configuration->property(role + ".dump", false))
+      dump_(configuration->output_enabled(role + ".dump", false))
 {
     const std::string default_item_type("gr_complex");
     const std::string default_dump_file("./labsat_output.dat");
     item_type_ = configuration->property(role + ".item_type", default_item_type);
-    dump_filename_ = configuration->property(role + ".dump_filename", default_dump_file);
+    dump_filename_ = configuration->output_path(role + ".dump_filename", default_dump_file);
 
     const int64_t sampling_frequency = configuration->property(role + ".sampling_frequency", static_cast<int64_t>(16368000));
     const int64_t throttle_frequency_sps = configuration->property(role + ".throttle_frequency_sps", static_cast<int64_t>(sampling_frequency));

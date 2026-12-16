@@ -33,7 +33,7 @@ IshortToCshort::IshortToCshort(const ConfigurationInterface* configuration,
                                 in_streams_(in_streams),
                                 out_streams_(out_streams),
                                 inverted_spectrum(configuration->property(role + ".inverted_spectrum", false)),
-                                dump_(configuration->property(role + ".dump", false))
+                                dump_(configuration->output_enabled(role + ".dump", false))
 {
     const std::string default_input_item_type("short");
     const std::string default_output_item_type("cshort");
@@ -42,7 +42,7 @@ IshortToCshort::IshortToCshort(const ConfigurationInterface* configuration,
     DLOG(INFO) << "role " << role_;
 
     input_item_type_ = configuration->property(role_ + ".input_item_type", default_input_item_type);
-    dump_filename_ = configuration->property(role_ + ".dump_filename", default_dump_filename);
+    dump_filename_ = configuration->output_path(role_ + ".dump_filename", default_dump_filename);
 
     interleaved_short_to_complex_short_ = make_interleaved_short_to_complex_short();
 

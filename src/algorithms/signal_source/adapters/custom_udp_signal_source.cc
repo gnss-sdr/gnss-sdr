@@ -42,12 +42,12 @@ CustomUDPSignalSource::CustomUDPSignalSource(const ConfigurationInterface* confi
       in_stream_(in_stream),
       out_stream_(out_stream),
       IQ_swap_(configuration->property(role + ".IQ_swap", false)),
-      dump_(configuration->property(role + ".dump", false))
+      dump_(configuration->output_enabled(role + ".dump", false))
 {
     // DUMP PARAMETERS
     const std::string default_dump_file("./data/signal_source.dat");
     const std::string default_item_type("gr_complex");
-    dump_filename_ = configuration->property(role + ".dump_filename", default_dump_file);
+    dump_filename_ = configuration->output_path(role + ".dump_filename", default_dump_file);
 
     // network PARAMETERS
     const std::string default_capture_device("eth0");

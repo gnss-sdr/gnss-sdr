@@ -58,11 +58,11 @@ void Dll_Pll_Conf::SetFromConfiguration(const ConfigurationInterface *configurat
     double fs_in_deprecated = configuration->property("GNSS-SDR.internal_fs_hz", fs_in);
     fs_in = configuration->property("GNSS-SDR.internal_fs_sps", fs_in_deprecated);
     high_dyn = configuration->property(role + ".high_dyn", high_dyn);
-    dump = configuration->property(role + ".dump", dump);
-    dump_filename = configuration->property(role + ".dump_filename", dump_filename);
-    f_error_dump = configuration->property(role + ".f_error_dump", f_error_dump);
-    f_error_dump_filename = configuration->property(role + ".f_error_dump_filename", f_error_dump_filename);
-    dump_mat = configuration->property(role + ".dump_mat", dump_mat);
+    dump = configuration->output_enabled(role + ".dump", dump);
+    dump_filename = configuration->output_path(role + ".dump_filename", dump_filename);
+    f_error_dump = configuration->output_enabled(role + ".f_error_dump", f_error_dump);
+    f_error_dump_filename = configuration->output_path(role + ".f_error_dump_filename", f_error_dump_filename);
+    dump_mat = configuration->output_enabled(role + ".dump_mat", dump_mat);
     dump_every_code_period = configuration->property(role + ".dump_every_code_period", dump_every_code_period);
     keep_phase_at_secondary_lock = configuration->property(role + ".keep_phase_at_secondary_lock", keep_phase_at_secondary_lock);
     pll_bw_hz = configuration->property(role + ".pll_bw_hz", pll_bw_hz);

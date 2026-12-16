@@ -57,6 +57,42 @@ public:
     virtual double property(std::string property_name, double default_value) const = 0;
     virtual void set_property(std::string property_name, std::string value) = 0;
     virtual bool is_present(const std::string& property_name) const = 0;
+
+    /*!
+     * \brief Returns the path of an output file or directory. Relative paths
+     * are placed under GNSS-SDR.output_path, if set.
+     */
+    std::string output_path(const std::string& property_name, const std::string& default_value) const
+    {
+        std::string path = property(property_name, default_value);
+        std::string root = property("GNSS-SDR.output_path", std::string("."));
+        while (root.size() > 1 && root.back() == '/')
+            {
+                root.erase(root.size() - 1);
+            }
+        if (path.empty() || path.front() == '/' || root.empty() || root == ".")
+            {
+                return path;
+            }
+        while (path.compare(0, 2, "./") == 0)
+            {
+                path.erase(0, 2);
+            }
+        if (path.empty() || path == ".")
+            {
+                return root;
+            }
+        return root + '/' + path;
+    }
+
+    /*!
+     * \brief Returns whether a file output is enabled. File outputs are
+     * disabled if GNSS-SDR.output_path cannot be used.
+     */
+    bool output_enabled(const std::string& property_name, bool default_value) const
+    {
+        return property("GNSS-SDR.output_path_usable", true) && property(property_name, default_value);
+    }
 };
 
 

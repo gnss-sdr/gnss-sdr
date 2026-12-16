@@ -53,7 +53,7 @@ class osnma_msg_receiver;
 
 using osnma_msg_receiver_sptr = gnss_shared_ptr<osnma_msg_receiver>;
 
-osnma_msg_receiver_sptr osnma_msg_receiver_make(const std::string& pemFilePath, const std::string& merkleFilePath, bool strict_mode = false, bool replay_mode = false);
+osnma_msg_receiver_sptr osnma_msg_receiver_make(const std::string& pemFilePath, const std::string& merkleFilePath, bool strict_mode = false, bool replay_mode = false, const std::string& storage_dir = std::string("."), bool store_files = true);
 
 /*!
  * \brief GNU Radio block that receives asynchronous OSNMA messages
@@ -72,8 +72,8 @@ public:
     void set_merkle_root(const std::vector<uint8_t>& v);  //!< Public for benchmarking purposes
 
 private:
-    friend osnma_msg_receiver_sptr osnma_msg_receiver_make(const std::string& pemFilePath, const std::string& merkleFilePath, bool strict_mode, bool replay_mode);
-    osnma_msg_receiver(const std::string& crtFilePath, const std::string& merkleFilePath, bool strict_mode, bool replay_mode);
+    friend osnma_msg_receiver_sptr osnma_msg_receiver_make(const std::string& pemFilePath, const std::string& merkleFilePath, bool strict_mode, bool replay_mode, const std::string& storage_dir, bool store_files);
+    osnma_msg_receiver(const std::string& crtFilePath, const std::string& merkleFilePath, bool strict_mode, bool replay_mode, const std::string& storage_dir, bool store_files);
 
     void process_osnma_message(const std::shared_ptr<OSNMA_msg>& osnma_msg);
     void read_nma_header(uint8_t nma_header);
@@ -224,6 +224,8 @@ private:
     std::vector<MACK_message> d_macks_awaiting_MACSEQ_verification;
     std::vector<DeferredMackBlock> d_mack_blocks_awaiting_kroot;
     std::string d_merkle_file_path;
+    std::string d_pem_file_path;
+    std::string d_kroot_file_path;
     std::string d_merkle_hash_function_at_renewal_start;
 
     CachedDsmKroot d_pending_dsm_kroot_cache;
@@ -275,6 +277,7 @@ private:
     bool d_tesla_key_verified{false};
     bool d_strict_mode{false};
     bool d_replay_mode{false};
+    bool d_store_files{true};
     bool d_flag_hot_start{false};
     bool d_flag_PK_renewal{false};
     bool d_flag_PK_revocation{false};

@@ -40,7 +40,7 @@ LimesdrSignalSource::LimesdrSignalSource(const ConfigurationInterface* configura
     Concurrent_Queue<pmt::pmt_t>* queue)
     : SignalSourceBase(configuration, role, "Limesdr_Signal_Source"s),
       item_type_(configuration->property(role + ".item_type", std::string("gr_complex"))),
-      dump_filename_(configuration->property(role + ".dump_filename", std::string("./data/signal_source.dat"))),
+      dump_filename_(configuration->output_path(role + ".dump_filename", std::string("./data/signal_source.dat"))),
       limesdr_serial_(configuration->property(role + ".limesdr_serial", std::string())),
       limesdr_file_(configuration->property(role + ".limesdr_file", std::string())),
       sample_rate_(configuration->property(role + ".sampling_frequency", 2.0e6)),
@@ -56,7 +56,7 @@ LimesdrSignalSource::LimesdrSignalSource(const ConfigurationInterface* configura
       antenna_(configuration->property(role + ".antenna", 255)),
       channel_(configuration->property(role + ".channel", 0)),
       PPS_mode_(configuration->property(role + ".PPS_mode", false)),
-      dump_(configuration->property(role + ".dump", false))
+      dump_(configuration->output_enabled(role + ".dump", false))
 {
     if ((limechannel_mode_ < 0) || (limechannel_mode_ > 2))
         {

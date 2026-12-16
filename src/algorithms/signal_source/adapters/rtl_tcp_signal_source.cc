@@ -51,12 +51,12 @@ RtlTcpSignalSource::RtlTcpSignalSource(const ConfigurationInterface* configurati
       out_stream_(out_stream),
       AGC_enabled_(configuration->property(role + ".AGC_enabled", true)),
       flip_iq_(configuration->property(role + ".flip_iq", false)),
-      dump_(configuration->property(role + ".dump", false))
+      dump_(configuration->output_enabled(role + ".dump", false))
 {
     // DUMP PARAMETERS
     const std::string default_dump_file("./data/signal_source.dat");
     const std::string default_item_type("gr_complex");
-    dump_filename_ = configuration->property(role + ".dump_filename", default_dump_file);
+    dump_filename_ = configuration->output_path(role + ".dump_filename", default_dump_file);
 
     // rtl_tcp PARAMETERS
     const std::string default_address("127.0.0.1");

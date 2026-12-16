@@ -78,7 +78,12 @@ Gnss_Crypto::Gnss_Crypto()
 }
 
 
-Gnss_Crypto::Gnss_Crypto(const std::string& certFilePath, const std::string& merkleTreePath)
+Gnss_Crypto::Gnss_Crypto(const std::string& certFilePath, const std::string& merkleTreePath) : Gnss_Crypto(certFilePath, merkleTreePath, PEMFILE_DEFAULT)
+{
+}
+
+
+Gnss_Crypto::Gnss_Crypto(const std::string& certFilePath, const std::string& merkleTreePath, const std::string& pemFilePath)
 {
 #if USE_GNUTLS_FALLBACK
     gnutls_global_init();
@@ -99,7 +104,7 @@ Gnss_Crypto::Gnss_Crypto(const std::string& certFilePath, const std::string& mer
             readPublicKeyFromPEM(certFilePath);
             if (!have_public_key())
                 {
-                    readPublicKeyFromPEM(PEMFILE_DEFAULT);
+                    readPublicKeyFromPEM(pemFilePath);
                 }
         }
     read_merkle_xml(merkleTreePath);

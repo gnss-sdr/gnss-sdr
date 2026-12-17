@@ -27,9 +27,8 @@
 #include "gnss_block_interface.h"
 #include "gnss_time.h"  // for timetags produced by File_Timestamp_Signal_Source
 #include "tow_to_trk.h"
-#include "tracking_FLL_PLL_filter.h"    // for PLL/FLL filter
-#include "tracking_dump_socket_sink.h"  // for Tracking_Dump_Socket_Sink
-#include "tracking_loop_filter.h"       // for DLL filter
+#include "tracking_FLL_PLL_filter.h"  // for PLL/FLL filter
+#include "tracking_loop_filter.h"     // for DLL filter
 #include <boost/circular_buffer.hpp>
 #include <gnuradio/block.h>                   // for block
 #include <gnuradio/gr_complex.h>              // for gr_complex
@@ -53,6 +52,7 @@
 
 
 class Gnss_Synchro;
+class Tracking_Dump_Socket_Sink;
 class dll_pll_veml_tracking;
 
 using dll_pll_veml_tracking_sptr = gnss_shared_ptr<dll_pll_veml_tracking>;
@@ -105,6 +105,8 @@ private:
     void clear_tracking_vars();
     void save_correlation_results();
     void log_data();
+    void flush_dump_socket();
+    void warn_dump_socket_failure();
     void map_correlator_to_iq(const gr_complex &c, float &out_i, float &out_q) const;
     void assign_correlators_to_synchro(Gnss_Synchro &synchro) const;
     void configure_bit_synchronizer();

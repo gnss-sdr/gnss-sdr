@@ -491,7 +491,10 @@ All notable changes to GNSS-SDR will be documented in this file.
   tracking channel connects to the socket at the given path when it has its
   first record, sends an 8-byte header (version, system, signal and channel) and
   then the records, with the layout of the dump file. A reader that is slower
-  than the receiver makes it wait instead of losing records.
+  than the receiver makes it wait instead of losing records. If the reader takes
+  no data from a channel for `Tracking_XX.dump_socket_timeout_ms` (default
+  5000), that channel stops sending and no channel waits for that reader again.
+  Tracking goes on.
 - A new tracking parameter `Tracking_XX.keep_phase_at_secondary_lock` (default
   `false`) applies to signals tracked on a pilot with a secondary code. When set
   to `true`, the carrier keeps the phase that it had when the secondary code was

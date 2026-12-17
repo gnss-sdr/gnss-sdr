@@ -41,12 +41,19 @@
 #include <cstdint>
 #include <cstring>
 #include <string>
+#include <utility>
 #include <vector>
 
 /** \addtogroup Tracking
  * \{ */
 /** \addtogroup Tracking_libs
  * \{ */
+
+#if USE_BOOST_ASIO_IO_CONTEXT
+using b_io_context = boost::asio::io_context;
+#else
+using b_io_context = boost::asio::io_service;
+#endif
 
 class Tracking_Dump_Socket_Sink
 {
@@ -111,6 +118,7 @@ public:
         if (error)
             {
                 failed_ = true;
+                error_message_ = error.message();
             }
         return !failed_;
     }
@@ -122,9 +130,21 @@ private:
     bool connect(uint32_t channel)
     {
         boost::system::error_code error;
+        boost::asio::local::stream_protocol::endpoint endpoint;
+        try
+            {
+                endpoint = boost::asio::local::stream_protocol::endpoint(path_);
+            }
+        catch (const boost::system::system_error& e)
+            {
+                // The path does not fit in a socket address.
+                failed_ = true;
+                error_message_ = e.what();
+                return false;
+            }
         // The error_code overload also returns void on some Boost versions.
         // NOLINTNEXTLINE(bugprone-unused-return-value)
-        socket_.connect(boost::asio::local::stream_protocol::endpoint(path_), error);
+        socket_.connect(endpoint, error);
         if (error)
             {
                 failed_ = true;
@@ -142,7 +162,7 @@ private:
         return true;
     }
 
-    boost::asio::io_context io_context_;
+    b_io_context io_context_;
     boost::asio::local::stream_protocol::socket socket_;
     std::string path_;
     std::vector<char> pending_;

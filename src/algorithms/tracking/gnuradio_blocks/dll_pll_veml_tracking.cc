@@ -50,6 +50,7 @@
 #include "gnss_satellite.h"
 #include "gnss_sdr_create_directory.h"
 #include "gnss_sdr_filesystem.h"
+#include "gnss_sdr_make_unique.h"  // for std::make_unique in C++11
 #include "gnss_synchro.h"
 #include "gps_l1c_signal_replica.h"
 #include "gps_l2c_signal_replica.h"

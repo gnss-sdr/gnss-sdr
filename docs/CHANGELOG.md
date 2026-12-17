@@ -95,6 +95,10 @@ All notable changes to GNSS-SDR will be documented in this file.
   Both used the center frequency of the band instead of the frequency channel of
   each satellite. The carrier phases are now also aligned with their
   pseudoranges, as the RTCM MSM messages require.
+- A new input filter parameter `InputFilter.double_precision_mixing` (default
+  `false`) makes `Freq_Xlating_Fir_Filter`, with all the input and output item
+  types that it takes, and `Pulse_Blanking_Filter` shift the band by the
+  intermediate frequency in double precision.
 
 ### Improvements in Availability:
 
@@ -515,10 +519,6 @@ All notable changes to GNSS-SDR will be documented in this file.
   directory. With `--output_dir`, the log files are also written there unless
   `--log_dir` is set. The directory is created if needed; if it cannot be used,
   the receiver warns and runs with file outputs disabled.
-- A new input filter parameter `InputFilter.double_precision_mixing` (default
-  `false`) makes `Freq_Xlating_Fir_Filter`, with all the input and output item
-  types that it takes, and `Pulse_Blanking_Filter` shift the band by the
-  intermediate frequency in double precision.
 
 See the definitions of concepts and metrics at
 https://gnss-sdr.org/design-forces/

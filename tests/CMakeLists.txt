@@ -327,10 +327,6 @@ if(GNURADIO_IS_38_OR_GREATER)
     add_definitions(-DGR_GREATER_38=1)
 endif()
 
-if(GNURADIO_VERSION VERSION_GREATER 3.8.99)
-    add_definitions(-DGR_GREATER_39=1)
-endif()
-
 if(OPENSSL_FOUND)
     add_definitions(-DUSE_OPENSSL_FALLBACK=1)
 endif()
@@ -761,6 +757,11 @@ if(ENABLE_UNIT_TESTING)
             PRIVATE -DPMT_USES_BOOST_ANY=1
         )
     endif()
+    if(GNURADIO_VERSION VERSION_GREATER 3.8.99)
+        target_compile_definitions(run_tests
+            PRIVATE -DGR_GREATER_39=1
+        )
+    endif()
     if(ENABLE_UNIT_TESTING_EXTRA)
         target_link_libraries(run_tests PRIVATE Gnsstk::gnsstk)
         if(GNSSTK_OLDER_THAN_8)
@@ -1169,6 +1170,10 @@ if(NOT ENABLE_PACKAGING AND NOT ENABLE_FPGA)
 
     if(ENABLE_FPGA)
         target_compile_definitions(gnss_block_test PRIVATE -DENABLE_FPGA=1)
+    endif()
+
+    if(GNURADIO_VERSION VERSION_GREATER 3.8.99)
+        target_compile_definitions(gnss_block_test PRIVATE -DGR_GREATER_39=1)
     endif()
 
     xcode_remove_warning_duplicates(gnss_block_test)

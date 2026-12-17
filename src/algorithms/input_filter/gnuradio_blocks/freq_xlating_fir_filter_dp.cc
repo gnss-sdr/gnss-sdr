@@ -1,7 +1,8 @@
 /*!
- * \file freq_xlating_fir_filter_dp_ccf.cc
- * \brief A frequency-translating decimating FIR filter whose frequency
+ * \file freq_xlating_fir_filter_dp.cc
+ * \brief Frequency-translating decimating FIR filters whose frequency
  * translation is carried in double precision.
+ * \author Oleksandr Suvorov, 2026.
  *
  * -----------------------------------------------------------------------------
  *
@@ -14,7 +15,7 @@
  * -----------------------------------------------------------------------------
  */
 
-#include "freq_xlating_fir_filter_dp_ccf.h"
+#include "freq_xlating_fir_filter_dp.h"
 #include <gnuradio/io_signature.h>
 #include <volk/volk.h>
 #include <algorithm>
@@ -48,24 +49,15 @@ constexpr uint32_t NORMALIZATION_PERIOD = 4096;
 }  // namespace
 
 
-freq_xlating_fir_filter_dp_ccf_sptr make_freq_xlating_fir_filter_dp_ccf(
+template <typename IN_T, typename KERNEL_T>
+freq_xlating_fir_filter_dp<IN_T, KERNEL_T>::freq_xlating_fir_filter_dp(
+    const std::string& name,
     int decimation,
     const std::vector<float>& taps,
     double center_freq,
     double sampling_freq)
-{
-    return freq_xlating_fir_filter_dp_ccf_sptr(
-        new freq_xlating_fir_filter_dp_ccf(decimation, taps, center_freq, sampling_freq));
-}
-
-
-freq_xlating_fir_filter_dp_ccf::freq_xlating_fir_filter_dp_ccf(
-    int decimation,
-    const std::vector<float>& taps,
-    double center_freq,
-    double sampling_freq)
-    : gr::sync_decimator("freq_xlating_fir_filter_dp_ccf",
-          gr::io_signature::make(1, 1, sizeof(gr_complex)),
+    : gr::sync_decimator(name,
+          gr::io_signature::make(1, 1, sizeof(IN_T)),
           gr::io_signature::make(1, 1, sizeof(gr_complex)),
           decimation),
 #ifdef GR_GREATER_39
@@ -83,11 +75,12 @@ freq_xlating_fir_filter_dp_ccf::freq_xlating_fir_filter_dp_ccf(
 }
 
 
-int freq_xlating_fir_filter_dp_ccf::work(int noutput_items,
+template <typename IN_T, typename KERNEL_T>
+int freq_xlating_fir_filter_dp<IN_T, KERNEL_T>::work(int noutput_items,
     gr_vector_const_void_star& input_items,
     gr_vector_void_star& output_items)
 {
-    const auto* in = reinterpret_cast<const gr_complex*>(input_items[0]);
+    const auto* in = reinterpret_cast<const IN_T*>(input_items[0]);
     auto* out = reinterpret_cast<gr_complex*>(output_items[0]);
     const auto decim = static_cast<size_t>(decimation());
     for (int i = 0; i < noutput_items; i++)
@@ -103,4 +96,43 @@ int freq_xlating_fir_filter_dp_ccf::work(int noutput_items,
                 }
         }
     return noutput_items;
+}
+
+
+// The three input item types that GNU Radio's blocks with float taps take
+template class freq_xlating_fir_filter_dp<gr_complex, gr::filter::kernel::fir_filter_ccc>;
+template class freq_xlating_fir_filter_dp<float, gr::filter::kernel::fir_filter_fcc>;
+template class freq_xlating_fir_filter_dp<int16_t, gr::filter::kernel::fir_filter_scc>;
+
+
+freq_xlating_fir_filter_dp_ccf_sptr make_freq_xlating_fir_filter_dp_ccf(
+    int decimation,
+    const std::vector<float>& taps,
+    double center_freq,
+    double sampling_freq)
+{
+    return freq_xlating_fir_filter_dp_ccf_sptr(
+        new freq_xlating_fir_filter_dp_ccf("freq_xlating_fir_filter_dp_ccf", decimation, taps, center_freq, sampling_freq));
+}
+
+
+freq_xlating_fir_filter_dp_fcf_sptr make_freq_xlating_fir_filter_dp_fcf(
+    int decimation,
+    const std::vector<float>& taps,
+    double center_freq,
+    double sampling_freq)
+{
+    return freq_xlating_fir_filter_dp_fcf_sptr(
+        new freq_xlating_fir_filter_dp_fcf("freq_xlating_fir_filter_dp_fcf", decimation, taps, center_freq, sampling_freq));
+}
+
+
+freq_xlating_fir_filter_dp_scf_sptr make_freq_xlating_fir_filter_dp_scf(
+    int decimation,
+    const std::vector<float>& taps,
+    double center_freq,
+    double sampling_freq)
+{
+    return freq_xlating_fir_filter_dp_scf_sptr(
+        new freq_xlating_fir_filter_dp_scf("freq_xlating_fir_filter_dp_scf", decimation, taps, center_freq, sampling_freq));
 }

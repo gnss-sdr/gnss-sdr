@@ -7,7 +7,7 @@
 
 set(INPUT_FILTER_GR_BLOCKS_SOURCES
     beamformer.cc
-    freq_xlating_fir_filter_dp_ccf.cc
+    freq_xlating_fir_filter_dp.cc
     pulse_blanking_cc.cc
     notch_cc.cc
     notch_lite_cc.cc
@@ -15,7 +15,7 @@ set(INPUT_FILTER_GR_BLOCKS_SOURCES
 
 set(INPUT_FILTER_GR_BLOCKS_HEADERS
     beamformer.h
-    freq_xlating_fir_filter_dp_ccf.h
+    freq_xlating_fir_filter_dp.h
     pulse_blanking_cc.h
     notch_cc.h
     notch_lite_cc.h
@@ -69,7 +69,7 @@ if(GNURADIO_USES_STD_POINTERS)
 endif()
 
 # GNU Radio 3.9 dropped the decimation argument of the FIR filter kernel's
-# constructor (freq_xlating_fir_filter_dp_ccf.cc). Same test as
+# constructor (freq_xlating_fir_filter_dp.cc). Same test as
 # FindGNURADIO.cmake's for 3.9.
 if(GNURADIO_VERSION VERSION_GREATER 3.8.99)
     target_compile_definitions(input_filter_gr_blocks

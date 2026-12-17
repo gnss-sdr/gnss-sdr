@@ -17,7 +17,7 @@
 
 #include "freq_xlating_fir_filter.h"
 #include "configuration_interface.h"
-#include "freq_xlating_fir_filter_dp_ccf.h"
+#include "freq_xlating_fir_filter_dp.h"
 #include <gnuradio/blocks/file_sink.h>
 #include <gnuradio/filter/firdes.h>
 #include <gnuradio/filter/pm_remez.h>
@@ -30,6 +30,41 @@
 #else
 #include <absl/log/log.h>
 #endif
+
+namespace
+{
+// GNU Radio's blocks shift by the IF only to single precision; the
+// freq_xlating_fir_filter_dp ones, to double precision.
+gr::basic_block_sptr make_xlating_ccf(bool double_precision, int decimation, const std::vector<float>& taps, double center_freq, double sampling_freq)
+{
+    if (double_precision)
+        {
+            return make_freq_xlating_fir_filter_dp_ccf(decimation, taps, center_freq, sampling_freq);
+        }
+    return gr::filter::freq_xlating_fir_filter_ccf::make(decimation, taps, center_freq, sampling_freq);
+}
+
+
+gr::basic_block_sptr make_xlating_fcf(bool double_precision, int decimation, const std::vector<float>& taps, double center_freq, double sampling_freq)
+{
+    if (double_precision)
+        {
+            return make_freq_xlating_fir_filter_dp_fcf(decimation, taps, center_freq, sampling_freq);
+        }
+    return gr::filter::freq_xlating_fir_filter_fcf::make(decimation, taps, center_freq, sampling_freq);
+}
+
+
+gr::basic_block_sptr make_xlating_scf(bool double_precision, int decimation, const std::vector<float>& taps, double center_freq, double sampling_freq)
+{
+    if (double_precision)
+        {
+            return make_freq_xlating_fir_filter_dp_scf(decimation, taps, center_freq, sampling_freq);
+        }
+    return gr::filter::freq_xlating_fir_filter_scf::make(decimation, taps, center_freq, sampling_freq);
+}
+}  // namespace
+
 
 FreqXlatingFirFilter::FreqXlatingFirFilter(const ConfigurationInterface* configuration,
     std::string role,
@@ -113,44 +148,34 @@ FreqXlatingFirFilter::FreqXlatingFirFilter(const ConfigurationInterface* configu
         }
 
     size_t item_size;
-    bool double_precision_block = false;
     DLOG(INFO) << "role " << role_;
     LOG(INFO) << "Created freq_xlating_fir_filter with " << taps_.size() << " taps";
     if ((taps_item_type_ == "float") && (input_item_type_ == "gr_complex") && (output_item_type_ == "gr_complex"))
         {
             item_size = sizeof(gr_complex);    // output
             input_size_ = sizeof(gr_complex);  // input
-            if (double_precision_mixing_)
-                {
-                    // GNU Radio's block shifts by the IF only to single precision
-                    freq_xlating_fir_filter_ccf_ = make_freq_xlating_fir_filter_dp_ccf(decimation_factor_, taps_, intermediate_freq_, sampling_freq_);
-                    double_precision_block = true;
-                }
-            else
-                {
-                    freq_xlating_fir_filter_ccf_ = gr::filter::freq_xlating_fir_filter_ccf::make(decimation_factor_, taps_, intermediate_freq_, sampling_freq_);
-                }
+            freq_xlating_fir_filter_ccf_ = make_xlating_ccf(double_precision_mixing_, decimation_factor_, taps_, intermediate_freq_, sampling_freq_);
             DLOG(INFO) << "input_filter(" << freq_xlating_fir_filter_ccf_->unique_id() << ")";
         }
     else if ((taps_item_type_ == "float") && (input_item_type_ == "float") && (output_item_type_ == "gr_complex"))
         {
             item_size = sizeof(gr_complex);
             input_size_ = sizeof(float);  // input
-            freq_xlating_fir_filter_fcf_ = gr::filter::freq_xlating_fir_filter_fcf::make(decimation_factor_, taps_, intermediate_freq_, sampling_freq_);
+            freq_xlating_fir_filter_fcf_ = make_xlating_fcf(double_precision_mixing_, decimation_factor_, taps_, intermediate_freq_, sampling_freq_);
             DLOG(INFO) << "input_filter(" << freq_xlating_fir_filter_fcf_->unique_id() << ")";
         }
     else if ((taps_item_type_ == "float") && (input_item_type_ == "short") && (output_item_type_ == "gr_complex"))
         {
             item_size = sizeof(gr_complex);
             input_size_ = sizeof(int16_t);  // input
-            freq_xlating_fir_filter_scf_ = gr::filter::freq_xlating_fir_filter_scf::make(decimation_factor_, taps_, intermediate_freq_, sampling_freq_);
+            freq_xlating_fir_filter_scf_ = make_xlating_scf(double_precision_mixing_, decimation_factor_, taps_, intermediate_freq_, sampling_freq_);
             DLOG(INFO) << "input_filter(" << freq_xlating_fir_filter_scf_->unique_id() << ")";
         }
     else if ((taps_item_type_ == "float") && (input_item_type_ == "short") && (output_item_type_ == "cshort"))
         {
             item_size = sizeof(lv_16sc_t);
             input_size_ = sizeof(int16_t);  // input
-            freq_xlating_fir_filter_scf_ = gr::filter::freq_xlating_fir_filter_scf::make(decimation_factor_, taps_, intermediate_freq_, sampling_freq_);
+            freq_xlating_fir_filter_scf_ = make_xlating_scf(double_precision_mixing_, decimation_factor_, taps_, intermediate_freq_, sampling_freq_);
             DLOG(INFO) << "input_filter(" << freq_xlating_fir_filter_scf_->unique_id() << ")";
             complex_to_float_ = gr::blocks::complex_to_float::make();
             float_to_short_1_ = gr::blocks::float_to_short::make();
@@ -162,7 +187,7 @@ FreqXlatingFirFilter::FreqXlatingFirFilter(const ConfigurationInterface* configu
             item_size = sizeof(gr_complex);
             input_size_ = sizeof(int8_t);  // input
             gr_char_to_short_ = gr::blocks::char_to_short::make();
-            freq_xlating_fir_filter_scf_ = gr::filter::freq_xlating_fir_filter_scf::make(decimation_factor_, taps_, intermediate_freq_, sampling_freq_);
+            freq_xlating_fir_filter_scf_ = make_xlating_scf(double_precision_mixing_, decimation_factor_, taps_, intermediate_freq_, sampling_freq_);
             DLOG(INFO) << "input_filter(" << freq_xlating_fir_filter_scf_->unique_id() << ")";
         }
     else if ((taps_item_type_ == "float") && (input_item_type_ == "byte") && (output_item_type_ == "cbyte"))
@@ -170,7 +195,7 @@ FreqXlatingFirFilter::FreqXlatingFirFilter(const ConfigurationInterface* configu
             item_size = sizeof(lv_8sc_t);
             input_size_ = sizeof(int8_t);  // input
             gr_char_to_short_ = gr::blocks::char_to_short::make();
-            freq_xlating_fir_filter_scf_ = gr::filter::freq_xlating_fir_filter_scf::make(decimation_factor_, taps_, intermediate_freq_, sampling_freq_);
+            freq_xlating_fir_filter_scf_ = make_xlating_scf(double_precision_mixing_, decimation_factor_, taps_, intermediate_freq_, sampling_freq_);
             DLOG(INFO) << "input_filter(" << freq_xlating_fir_filter_scf_->unique_id() << ")";
             complex_to_complex_byte_ = make_complex_float_to_complex_byte();
         }
@@ -179,16 +204,6 @@ FreqXlatingFirFilter::FreqXlatingFirFilter(const ConfigurationInterface* configu
             LOG(ERROR) << " Unknown input filter input/output item type conversion";
             item_size = sizeof(gr_complex);  // avoids uninitialization
             input_size_ = 0;                 // notifies wrong configuration
-        }
-
-    if (double_precision_mixing_ && !double_precision_block)
-        {
-            // Only the gr_complex -> gr_complex filter has a double-precision
-            // version; the others keep GNU Radio's single-precision shift.
-            const std::string message = role_ + ".double_precision_mixing=true is only supported with " +
-                                        "taps_item_type=float and gr_complex input and output; ignored";
-            LOG(WARNING) << message;
-            std::cout << "Warning: " << message << '\n';
         }
 
     if (dump_)
@@ -237,7 +252,7 @@ void FreqXlatingFirFilter::connect(gr::top_block_sptr top_block)
             top_block->connect(complex_to_float_, 0, float_to_short_1_, 0);
             top_block->connect(complex_to_float_, 1, float_to_short_2_, 0);
             top_block->connect(float_to_short_1_, 0, short_x2_to_cshort_, 0);
-            top_block->connect(float_to_short_2_, 0, short_x2_to_cshort_, 0);
+            top_block->connect(float_to_short_2_, 0, short_x2_to_cshort_, 1);
             if (dump_)
                 {
                     top_block->connect(short_x2_to_cshort_, 0, file_sink_, 0);
@@ -296,7 +311,7 @@ void FreqXlatingFirFilter::disconnect(gr::top_block_sptr top_block)
             top_block->disconnect(complex_to_float_, 0, float_to_short_1_, 0);
             top_block->disconnect(complex_to_float_, 1, float_to_short_2_, 0);
             top_block->disconnect(float_to_short_1_, 0, short_x2_to_cshort_, 0);
-            top_block->disconnect(float_to_short_2_, 0, short_x2_to_cshort_, 0);
+            top_block->disconnect(float_to_short_2_, 0, short_x2_to_cshort_, 1);
             if (dump_)
                 {
                     top_block->disconnect(short_x2_to_cshort_, 0, file_sink_, 0);

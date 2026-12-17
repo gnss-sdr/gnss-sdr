@@ -68,7 +68,9 @@ public:
 
 private:
     pulse_blanking_cc_sptr pulse_blanking_cc_;
-    gr::filter::freq_xlating_fir_filter_ccf::sptr freq_xlating_;
+    // GNU Radio's freq_xlating_fir_filter_ccf, or freq_xlating_fir_filter_dp_ccf
+    // with InputFilter.double_precision_mixing=true
+    gr::basic_block_sptr freq_xlating_;
     gr::blocks::file_sink::sptr file_sink_;
     std::string dump_filename_;
     std::string item_type_;

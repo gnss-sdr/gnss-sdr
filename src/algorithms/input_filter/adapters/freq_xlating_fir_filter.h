@@ -86,11 +86,12 @@ public:
     gr::basic_block_sptr get_right_block() override;
 
 private:
-    // GNU Radio's freq_xlating_fir_filter_ccf, or freq_xlating_fir_filter_dp_ccf
-    // with InputFilter.double_precision_mixing=true
+    // GNU Radio's freq_xlating_fir_filter_ccf, _fcf and _scf, or
+    // freq_xlating_fir_filter_dp_ccf, _fcf and _scf with
+    // InputFilter.double_precision_mixing=true
     gr::basic_block_sptr freq_xlating_fir_filter_ccf_;
-    gr::filter::freq_xlating_fir_filter_fcf::sptr freq_xlating_fir_filter_fcf_;
-    gr::filter::freq_xlating_fir_filter_scf::sptr freq_xlating_fir_filter_scf_;
+    gr::basic_block_sptr freq_xlating_fir_filter_fcf_;
+    gr::basic_block_sptr freq_xlating_fir_filter_scf_;
     gr::blocks::complex_to_float::sptr complex_to_float_;
     gr::blocks::char_to_short::sptr gr_char_to_short_;
     gr::blocks::float_to_short::sptr float_to_short_1_;

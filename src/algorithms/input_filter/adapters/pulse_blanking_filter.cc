@@ -18,6 +18,7 @@
 
 #include "pulse_blanking_filter.h"
 #include "configuration_interface.h"
+#include "freq_xlating_fir_filter_dp.h"
 #include <boost/lexical_cast.hpp>
 #include <gnuradio/filter/firdes.h>
 #include <cmath>
@@ -80,7 +81,15 @@ PulseBlankingFilter::PulseBlankingFilter(const ConfigurationInterface* configura
             const double default_tw = bw_ / 10.0;
             const double tw_ = configuration->property(role_ + ".tw", default_tw);
             const std::vector<float> taps = gr::filter::firdes::low_pass(1.0, sampling_freq_, bw_, tw_);
-            freq_xlating_ = gr::filter::freq_xlating_fir_filter_ccf::make(1, taps, if_, sampling_freq_);
+            if (configuration->property(role_ + ".double_precision_mixing", false))
+                {
+                    // GNU Radio's block shifts by the IF only to single precision
+                    freq_xlating_ = make_freq_xlating_fir_filter_dp_ccf(1, taps, if_, sampling_freq_);
+                }
+            else
+                {
+                    freq_xlating_ = gr::filter::freq_xlating_fir_filter_ccf::make(1, taps, if_, sampling_freq_);
+                }
         }
     else
         {

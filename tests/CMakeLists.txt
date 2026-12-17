@@ -757,6 +757,11 @@ if(ENABLE_UNIT_TESTING)
             PRIVATE -DPMT_USES_BOOST_ANY=1
         )
     endif()
+    if(GNURADIO_VERSION VERSION_GREATER 3.8.99)
+        target_compile_definitions(run_tests
+            PRIVATE -DGR_GREATER_39=1
+        )
+    endif()
     if(ENABLE_UNIT_TESTING_EXTRA)
         target_link_libraries(run_tests PRIVATE Gnsstk::gnsstk)
         if(GNSSTK_OLDER_THAN_8)
@@ -1116,6 +1121,7 @@ if(NOT ENABLE_PACKAGING AND NOT ENABLE_FPGA)
         ${CMAKE_CURRENT_SOURCE_DIR}/single_test_main.cc
         ${CMAKE_CURRENT_SOURCE_DIR}/unit-tests/signal-processing-blocks/sources/file_signal_source_test.cc
         ${CMAKE_CURRENT_SOURCE_DIR}/unit-tests/signal-processing-blocks/filter/fir_filter_test.cc
+        ${CMAKE_CURRENT_SOURCE_DIR}/unit-tests/signal-processing-blocks/filter/freq_xlating_fir_filter_dp_test.cc
         ${CMAKE_CURRENT_SOURCE_DIR}/unit-tests/signal-processing-blocks/filter/pulse_blanking_filter_test.cc
         ${CMAKE_CURRENT_SOURCE_DIR}/unit-tests/signal-processing-blocks/filter/notch_filter_test.cc
         ${CMAKE_CURRENT_SOURCE_DIR}/unit-tests/signal-processing-blocks/filter/notch_filter_lite_test.cc
@@ -1164,6 +1170,10 @@ if(NOT ENABLE_PACKAGING AND NOT ENABLE_FPGA)
 
     if(ENABLE_FPGA)
         target_compile_definitions(gnss_block_test PRIVATE -DENABLE_FPGA=1)
+    endif()
+
+    if(GNURADIO_VERSION VERSION_GREATER 3.8.99)
+        target_compile_definitions(gnss_block_test PRIVATE -DGR_GREATER_39=1)
     endif()
 
     xcode_remove_warning_duplicates(gnss_block_test)

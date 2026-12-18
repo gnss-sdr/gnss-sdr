@@ -7,7 +7,7 @@
  * the stream with an 8-byte header:
  *
  *   uint8  version, 1
- *   char   system, 'G', 'R', 'E' or 'C'
+ *   char   system, 'G', 'R', 'E', 'C', 'J' or 'S'
  *   char   signal[2], "1C", "1G", "1B", "B1"...
  *   uint32 channel
  *
@@ -23,6 +23,8 @@
  * channel waits for that reader again, so that a dead reader costs one
  * timeout in total. Records are sent in batches; flush() sends what is left,
  * and so does the destructor.
+ *
+ * An example reader is in utils/tracking-dump-reader.
  *
  * -----------------------------------------------------------------------------
  *

@@ -38,6 +38,7 @@
 #include <cstddef>                            // for size_t
 #include <cstdint>                            // for int32_t
 #include <fstream>                            // for ofstream
+#include <memory>                             // for unique_ptr
 #include <string>                             // for string
 #include <typeinfo>                           // for typeid
 #include <utility>                            // for pair
@@ -51,6 +52,7 @@
 
 
 class Gnss_Synchro;
+class Tracking_Dump_Socket_Sink;
 class dll_pll_veml_tracking;
 
 using dll_pll_veml_tracking_sptr = gnss_shared_ptr<dll_pll_veml_tracking>;
@@ -103,6 +105,8 @@ private:
     void clear_tracking_vars();
     void save_correlation_results();
     void log_data();
+    void flush_dump_socket();
+    void warn_dump_socket_failure();
     void map_correlator_to_iq(const gr_complex &c, float &out_i, float &out_q) const;
     void assign_correlators_to_synchro(Gnss_Synchro &synchro) const;
     void configure_bit_synchronizer();
@@ -193,6 +197,7 @@ private:
     std::string d_dump_filename;
 
     std::ofstream d_dump_file;
+    std::unique_ptr<Tracking_Dump_Socket_Sink> d_dump_socket;
 
     // uint64_t d_sample_counter;
     uint64_t d_acq_sample_stamp;
@@ -254,6 +259,7 @@ private:
     bool d_secondary;
     bool d_dump;
     bool d_dump_mat;
+    bool d_dump_socket_failure_logged{false};
     bool d_acc_carrier_phase_initialized;
     bool d_enable_extended_integration;
     bool d_Flag_PLL_180_deg_phase_locked;

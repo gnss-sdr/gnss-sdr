@@ -38,6 +38,7 @@ public:
     /* DLL/PLL tracking configuration */
     std::string item_type{"gr_complex"};
     std::string dump_filename{"./dll_pll_dump.dat"};
+    std::string dump_socket;
     std::string f_error_dump_filename{"./f_error_dump.csv"};
     double fs_in{2000000.0};
     double carrier_lock_th{0.0};
@@ -62,6 +63,7 @@ public:
     float carrier_lock_test_smoother_alpha{0.002};
     float bs_min_prompt_mag{0.0};
     uint32_t pull_in_time_s{5U};
+    uint32_t dump_socket_timeout_ms{5000U};
     uint32_t bit_synchronization_time_limit_s{20U};
     uint32_t vector_length{0U};
     uint32_t smoother_length{10U};

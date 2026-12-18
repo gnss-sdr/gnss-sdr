@@ -50,6 +50,7 @@
 #include "gnss_satellite.h"
 #include "gnss_sdr_create_directory.h"
 #include "gnss_sdr_filesystem.h"
+#include "gnss_sdr_make_unique.h"  // for std::make_unique in C++11
 #include "gnss_synchro.h"
 #include "gps_l1c_signal_replica.h"
 #include "gps_l2c_signal_replica.h"
@@ -61,6 +62,7 @@
 #include "qzss_signal_replica.h"
 #include "sbas_signal_replica.h"
 #include "tracking_discriminators.h"
+#include "tracking_dump_socket_sink.h"
 #include <gnuradio/io_signature.h>   // for io_signature
 #include <gnuradio/thread/thread.h>  // for scoped_lock
 #include <pmt/pmt_sugar.h>           // for mp
@@ -69,6 +71,7 @@
 #include <array>
 #include <atomic>
 #include <cmath>      // for fmod, round, floor
+#include <cstring>    // for memcpy
 #include <exception>  // for exception
 #include <iostream>   // for cout, cerr
 #include <map>
@@ -930,6 +933,13 @@ dll_pll_veml_tracking::dll_pll_veml_tracking(const Dll_Pll_Conf &conf_)
                     d_dump = false;
                 }
         }
+    if (!d_trk_parameters.dump_socket.empty())
+        {
+            d_dump_socket = std::make_unique<Tracking_Dump_Socket_Sink>(d_trk_parameters.dump_socket,
+                d_trk_parameters.system,
+                d_trk_parameters.signal,
+                d_trk_parameters.dump_socket_timeout_ms);
+        }
     d_last_timetag_samplecounter = 0;
     d_timetag_waiting = false;
     set_tag_propagation_policy(TPP_DONT);  // no tag propagation, the time tag will be adjusted and regenerated in work()
@@ -1558,6 +1568,7 @@ bool dll_pll_veml_tracking::cn0_and_tracking_lock_status(double coh_integration_
                 {
                     this->message_port_pub(pmt::mp("events"), pmt::from_long(3));  // 3 -> loss of lock
                 }
+            flush_dump_socket();
             d_carrier_lock_fail_counter = 0;
             d_code_lock_fail_counter = 0;
             d_force_loss_of_lock = false;
@@ -2020,11 +2031,41 @@ void dll_pll_veml_tracking::assign_correlators_to_synchro(Gnss_Synchro &synchro)
 }
 
 
+namespace
+{
+// Writes dump record fields in order; a wrong record size does not compile.
+template <size_t Offset>
+class Dump_Record_Writer
+{
+public:
+    explicit Dump_Record_Writer(char *record) : d_record(record) {}
+
+    // Stores value as a Field and returns the writer of the next field
+    template <typename Field, typename Value>
+    Dump_Record_Writer<Offset + sizeof(Field)> put(Value value) const
+    {
+        static_assert(Offset + sizeof(Field) <= Tracking_Dump_Socket_Sink::dump_record_size, "The tracking dump record is longer than Tracking_Dump_Socket_Sink::dump_record_size");
+        const auto field = static_cast<Field>(value);
+        std::memcpy(d_record + Offset, &field, sizeof(Field));
+        return Dump_Record_Writer<Offset + sizeof(Field)>(d_record);
+    }
+
+    void end() const
+    {
+        static_assert(Offset == Tracking_Dump_Socket_Sink::dump_record_size, "The tracking dump record is shorter than Tracking_Dump_Socket_Sink::dump_record_size");
+    }
+
+private:
+    char *d_record;
+};
+}  // namespace
+
+
 void dll_pll_veml_tracking::log_data()
 {
-    if (d_dump)
+    if (d_dump || d_dump_socket)
         {
-            // Dump results to file
+            // Dump results to file and/or to the socket sink
             float prompt_I;
             float prompt_Q;
             float tmp_VE;
@@ -2032,9 +2073,6 @@ void dll_pll_veml_tracking::log_data()
             float tmp_P;
             float tmp_L;
             float tmp_VL;
-            float tmp_float;
-            double tmp_double;
-            uint64_t tmp_long_int;
             if (d_trk_parameters.track_pilot)
                 {
                     // Same I/Q interchange as assign_correlators_to_synchro(): for signals whose
@@ -2062,68 +2100,84 @@ void dll_pll_veml_tracking::log_data()
             tmp_P = std::abs<float>(d_P_accu);
             tmp_L = std::abs<float>(d_L_accu);
 
-            try
+            // The record is built once and goes to the file, the socket, or both
+            std::array<char, Tracking_Dump_Socket_Sink::dump_record_size> record{};
+            Dump_Record_Writer<0>(record.data())
+                // Dump correlators output
+                .put<float>(tmp_VE)
+                .put<float>(tmp_E)
+                .put<float>(tmp_P)
+                .put<float>(tmp_L)
+                .put<float>(tmp_VL)
+                // PROMPT I and Q (to analyze navigation symbols)
+                .put<float>(prompt_I)
+                .put<float>(prompt_Q)
+                // PRN start sample stamp
+                .put<uint64_t>(this->nitems_read(0) + static_cast<uint64_t>(d_current_prn_length_samples))
+                // accumulated carrier phase (double, since it grows without bound)
+                .put<double>(d_acc_carrier_phase_rad)
+                // carrier and code frequency
+                .put<float>(d_carrier_doppler_hz)
+                // carrier phase rate [Hz/s]
+                .put<float>(d_carrier_phase_rate_step_rad * d_trk_parameters.fs_in * d_trk_parameters.fs_in / TWO_PI)
+                .put<float>(d_code_freq_chips)
+                // code phase rate [chips/s^2]
+                .put<float>(d_code_phase_rate_step_chips * d_trk_parameters.fs_in * d_trk_parameters.fs_in)
+                // PLL commands
+                .put<float>(d_carr_phase_error_hz)
+                .put<float>(d_carr_error_filt_hz)
+                // DLL commands
+                .put<float>(d_code_error_chips)
+                .put<float>(d_code_error_filt_chips)
+                // CN0 and carrier lock test
+                .put<float>(d_CN0_SNV_dB_Hz)
+                .put<float>(d_carrier_lock_test)
+                // AUX vars (for debug purposes)
+                .put<float>(d_rem_code_phase_samples)
+                .put<double>(this->nitems_read(0) + d_current_prn_length_samples)
+                // PRN
+                .put<uint32_t>(d_acquisition_gnss_synchro->PRN)
+                // TOW
+                .put<uint64_t>(d_tow_from_telemetry_ms)
+                // Week Number
+                .put<uint32_t>(d_wn_from_telemetry)
+                .end();
+            if (d_dump)
                 {
-                    // Dump correlators output
-                    d_dump_file.write(reinterpret_cast<char *>(&tmp_VE), sizeof(float));
-                    d_dump_file.write(reinterpret_cast<char *>(&tmp_E), sizeof(float));
-                    d_dump_file.write(reinterpret_cast<char *>(&tmp_P), sizeof(float));
-                    d_dump_file.write(reinterpret_cast<char *>(&tmp_L), sizeof(float));
-                    d_dump_file.write(reinterpret_cast<char *>(&tmp_VL), sizeof(float));
-                    // PROMPT I and Q (to analyze navigation symbols)
-                    d_dump_file.write(reinterpret_cast<char *>(&prompt_I), sizeof(float));
-                    d_dump_file.write(reinterpret_cast<char *>(&prompt_Q), sizeof(float));
-                    // PRN start sample stamp
-                    tmp_long_int = this->nitems_read(0) + static_cast<uint64_t>(d_current_prn_length_samples);
-                    d_dump_file.write(reinterpret_cast<char *>(&tmp_long_int), sizeof(uint64_t));
-                    // accumulated carrier phase (double, since it grows without bound)
-                    tmp_double = d_acc_carrier_phase_rad;
-                    d_dump_file.write(reinterpret_cast<char *>(&tmp_double), sizeof(double));
-                    // carrier and code frequency
-                    tmp_float = static_cast<float>(d_carrier_doppler_hz);
-                    d_dump_file.write(reinterpret_cast<char *>(&tmp_float), sizeof(float));
-                    // carrier phase rate [Hz/s]
-                    tmp_float = static_cast<float>(d_carrier_phase_rate_step_rad * d_trk_parameters.fs_in * d_trk_parameters.fs_in / TWO_PI);
-                    d_dump_file.write(reinterpret_cast<char *>(&tmp_float), sizeof(float));
-                    tmp_float = static_cast<float>(d_code_freq_chips);
-                    d_dump_file.write(reinterpret_cast<char *>(&tmp_float), sizeof(float));
-                    // code phase rate [chips/s^2]
-                    tmp_float = static_cast<float>(d_code_phase_rate_step_chips * d_trk_parameters.fs_in * d_trk_parameters.fs_in);
-                    d_dump_file.write(reinterpret_cast<char *>(&tmp_float), sizeof(float));
-                    // PLL commands
-                    tmp_float = static_cast<float>(d_carr_phase_error_hz);
-                    d_dump_file.write(reinterpret_cast<char *>(&tmp_float), sizeof(float));
-                    tmp_float = static_cast<float>(d_carr_error_filt_hz);
-                    d_dump_file.write(reinterpret_cast<char *>(&tmp_float), sizeof(float));
-                    // DLL commands
-                    tmp_float = static_cast<float>(d_code_error_chips);
-                    d_dump_file.write(reinterpret_cast<char *>(&tmp_float), sizeof(float));
-                    tmp_float = static_cast<float>(d_code_error_filt_chips);
-                    d_dump_file.write(reinterpret_cast<char *>(&tmp_float), sizeof(float));
-                    // CN0 and carrier lock test
-                    tmp_float = static_cast<float>(d_CN0_SNV_dB_Hz);
-                    d_dump_file.write(reinterpret_cast<char *>(&tmp_float), sizeof(float));
-                    tmp_float = static_cast<float>(d_carrier_lock_test);
-                    d_dump_file.write(reinterpret_cast<char *>(&tmp_float), sizeof(float));
-                    // AUX vars (for debug purposes)
-                    tmp_float = static_cast<float>(d_rem_code_phase_samples);
-                    d_dump_file.write(reinterpret_cast<char *>(&tmp_float), sizeof(float));
-                    tmp_double = static_cast<double>(this->nitems_read(0) + d_current_prn_length_samples);
-                    d_dump_file.write(reinterpret_cast<char *>(&tmp_double), sizeof(double));
-                    // PRN
-                    uint32_t prn_ = d_acquisition_gnss_synchro->PRN;
-                    d_dump_file.write(reinterpret_cast<char *>(&prn_), sizeof(uint32_t));
-                    // TOW
-                    uint64_t tow_ = d_tow_from_telemetry_ms;
-                    d_dump_file.write(reinterpret_cast<char *>(&tow_), sizeof(uint64_t));
-                    // Week Number
-                    uint32_t wn_ = d_wn_from_telemetry;
-                    d_dump_file.write(reinterpret_cast<char *>(&wn_), sizeof(uint32_t));
+                    try
+                        {
+                            d_dump_file.write(record.data(), record.size());
+                        }
+                    catch (const std::ofstream::failure &e)
+                        {
+                            LOG(WARNING) << "Exception writing trk dump file " << e.what();
+                        }
                 }
-            catch (const std::ofstream::failure &e)
+            if (d_dump_socket && !d_dump_socket->send(d_channel, record.data()))
                 {
-                    LOG(WARNING) << "Exception writing trk dump file " << e.what();
+                    warn_dump_socket_failure();
                 }
+        }
+}
+
+
+void dll_pll_veml_tracking::flush_dump_socket()
+{
+    // The reader gets the last records when the channel stops tracking
+    if (d_dump_socket && !d_dump_socket->flush())
+        {
+            warn_dump_socket_failure();
+        }
+}
+
+
+void dll_pll_veml_tracking::warn_dump_socket_failure()
+{
+    if (!d_dump_socket_failure_logged)
+        {
+            d_dump_socket_failure_logged = true;
+            LOG(WARNING) << "Channel " << d_channel << " cannot send the tracking dump to " << d_trk_parameters.dump_socket
+                         << ": " << d_dump_socket->error_message();
         }
 }
 
@@ -2311,6 +2365,7 @@ void dll_pll_veml_tracking::stop_tracking()
 {
     gr::thread::scoped_lock l(d_setlock);
     d_state = 0;
+    flush_dump_socket();
 }
 
 

@@ -1003,7 +1003,7 @@ void ControlThread::request_supl_lpp_assistance()
         {
             default_systems += "QZSS ";
         }
-    std::string systems = configuration_->property("GNSS-SDR.SUPL_systems", default_systems);
+    std::string systems = configuration_->property("GNSS-SDR.SUPL_systems", std::move(default_systems));
     std::transform(systems.begin(), systems.end(), systems.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     client.use_gps = systems.find("gps") != std::string::npos;
     client.use_galileo = systems.find("galileo") != std::string::npos;
@@ -1176,11 +1176,11 @@ void ControlThread::request_supl_lpp_assistance()
         }
     if (!gal_inav_map.empty())
         {
-            saved = client.save_gal_ephemeris_map_xml(gal_directory + "gal_inav_ephemeris.xml", gal_inav_map) && saved;
+            saved = client.save_gal_ephemeris_map_xml(gal_directory + "gal_inav_ephemeris.xml", std::move(gal_inav_map)) && saved;
         }
     if (!gal_fnav_map.empty())
         {
-            saved = client.save_gal_ephemeris_map_xml(gal_directory + "gal_fnav_ephemeris.xml", gal_fnav_map) && saved;
+            saved = client.save_gal_ephemeris_map_xml(gal_directory + "gal_fnav_ephemeris.xml", std::move(gal_fnav_map)) && saved;
         }
     if (!client.glonass_gnav_ephemeris_map.empty())
         {

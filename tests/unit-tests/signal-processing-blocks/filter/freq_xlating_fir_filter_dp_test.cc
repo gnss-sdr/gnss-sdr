@@ -44,6 +44,7 @@
 #include <cstdint>
 #include <limits>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace
@@ -264,7 +265,7 @@ std::vector<gr_complex> xlating_run_adapter(FreqXlatingFirFilter& adapter, const
         }
     auto sink = gr::blocks::vector_sink_c::make();
     adapter.connect(top_block);
-    top_block->connect(source, 0, adapter.get_left_block(), 0);
+    top_block->connect(std::move(source), 0, adapter.get_left_block(), 0);
     if (output_item_type == "gr_complex")
         {
             top_block->connect(adapter.get_right_block(), 0, sink, 0);
@@ -283,11 +284,11 @@ std::vector<gr_complex> xlating_run_adapter(FreqXlatingFirFilter& adapter, const
             auto to_complex = gr::blocks::float_to_complex::make();
             top_block->connect(adapter.get_right_block(), 0, to_floats, 0);
             top_block->connect(to_floats, 0, to_complex, 0);
-            top_block->connect(to_floats, 1, to_complex, 1);
+            top_block->connect(std::move(to_floats), 1, to_complex, 1);
             top_block->connect(to_complex, 0, sink, 0);
         }
     top_block->run();
-    adapter.disconnect(top_block);
+    adapter.disconnect(std::move(top_block));
     return sink->data();
 }
 }  // namespace

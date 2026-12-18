@@ -61,7 +61,7 @@ bool load_xml_object(const std::string& file_name, const char* tag, const char* 
             boost::archive::xml_iarchive xml(ifs);
             T loaded;
             xml >> boost::serialization::make_nvp(tag, loaded);
-            *object = loaded;
+            *object = std::move(loaded);
             LOG(INFO) << "Loaded " << what;
         }
     catch (const std::exception& e)

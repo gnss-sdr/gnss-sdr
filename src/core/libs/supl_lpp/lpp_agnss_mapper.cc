@@ -556,7 +556,7 @@ void Mapper::map_gps(const GNSS_NavModelSatelliteElement_t& sat, bool qzss)
     // Week of the broadcast message: 10 bits
     eph.WN = d_epoch.week() % 1024;
     eph.tow = d_epoch.tow();
-    d_data->gps_ephemeris[prn] = eph;
+    d_data->gps_ephemeris[prn] = std::move(eph);
 }
 
 
@@ -616,7 +616,7 @@ void Mapper::map_beidou(const GNSS_NavModelSatelliteElement_t& sat)
     // BDT week and seconds of week of the reference time
     eph.WN = static_cast<int32_t>(d_epoch.bdt_seconds() / SECONDS_PER_WEEK);
     eph.tow = static_cast<int32_t>(d_epoch.bdt_seconds() % SECONDS_PER_WEEK);
-    d_data->bds_ephemeris[prn] = eph;
+    d_data->bds_ephemeris[prn] = std::move(eph);
 }
 
 
@@ -709,7 +709,7 @@ void Mapper::map_galileo(const GNSS_NavModelSatelliteElement_t& sat)
             out.BGD_E1E5a = bgd_e1e5a;
             out.E5a_DVS = e5a_dvs;
             out.E5a_HS = e5a_hs;
-            d_data->gal_fnav_ephemeris[prn] = out;
+            d_data->gal_fnav_ephemeris[prn] = std::move(out);
         }
     if (inav != nullptr)
         {
@@ -720,7 +720,7 @@ void Mapper::map_galileo(const GNSS_NavModelSatelliteElement_t& sat)
                     skip("Galileo", prn, "I/NAV model without E1-B and E5b signal health");
                     return;
                 }
-            Galileo_Ephemeris out = eph;
+            Galileo_Ephemeris out = std::move(eph);
             out.nav_message_type = Galileo_Nav_Message_Type::INAV;
             out.toc = static_cast<int32_t>(inav->stanClockToc) * T0C_4_LSB;
             out.af2 = static_cast<double>(inav->stanClockAF2) * AF2_4_LSB;
@@ -733,7 +733,7 @@ void Mapper::map_galileo(const GNSS_NavModelSatelliteElement_t& sat)
             out.E1B_DVS = e1b_dvs;
             out.E5b_HS = static_cast<int32_t>((health_ext >> 2U) & 3U);
             out.E1B_HS = static_cast<int32_t>(health_ext & 3U);
-            d_data->gal_inav_ephemeris[prn] = out;
+            d_data->gal_inav_ephemeris[prn] = std::move(out);
         }
 }
 
@@ -1127,7 +1127,7 @@ bool lpp_agnss_map(const std::vector<std::vector<uint8_t>>& messages, Lpp_Agnss_
             const A_GNSS_ProvideAssistanceData_t* part = msg ? agnss_of(*msg, &is_assistance) : nullptr;
             if (!is_assistance)
                 {
-                    *reason = "LPP message " + std::to_string(i + 1) + ": " + (msg ? std::string("not a ProvideAssistanceData") : why);
+                    *reason = "LPP message " + std::to_string(i + 1) + ": " + (msg ? std::string("not a ProvideAssistanceData") : std::move(why));
                     return false;
                 }
             if (part != nullptr)

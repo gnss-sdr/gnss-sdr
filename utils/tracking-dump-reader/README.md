@@ -63,35 +63,38 @@ an 8-byte header:
 Then come the records, as `Tracking_XX.dump=true` writes them to the dump file.
 A record has 112 bytes:
 
-| Offset | Type     | Field                     | Content                                     |
-| ------ | -------- | ------------------------- | ------------------------------------------- |
-| 0      | `float`  | `abs_VE`                  | Very Early correlator, magnitude.           |
-| 4      | `float`  | `abs_E`                   | Early correlator, magnitude.                |
-| 8      | `float`  | `abs_P`                   | Prompt correlator, magnitude.               |
-| 12     | `float`  | `abs_L`                   | Late correlator, magnitude.                 |
-| 16     | `float`  | `abs_VL`                  | Very Late correlator, magnitude.            |
-| 20     | `float`  | `Prompt_I`                | Prompt correlator, in-phase component.      |
-| 24     | `float`  | `Prompt_Q`                | Prompt correlator, quadrature component.    |
-| 28     | `uint64` | `PRN_start_sample_count`  | Sample count at the end of the correlation. |
-| 36     | `double` | `acc_carrier_phase_rad`   | Accumulated carrier phase, in rad.          |
-| 44     | `float`  | `carrier_doppler_hz`      | Doppler shift, in Hz.                       |
-| 48     | `float`  | `carrier_doppler_rate_hz` | Doppler rate, in Hz/s.                      |
-| 52     | `float`  | `code_freq_chips`         | Code frequency, in chips/s.                 |
-| 56     | `float`  | `code_freq_rate_chips`    | Code frequency rate, in chips/s^2.          |
-| 60     | `float`  | `carr_error_hz`           | Output of the PLL discriminator, in Hz.     |
-| 64     | `float`  | `carr_error_filt_hz`      | Output of the PLL filter, in Hz.            |
-| 68     | `float`  | `code_error_chips`        | Output of the DLL discriminator, in chips.  |
-| 72     | `float`  | `code_error_filt_chips`   | Output of the DLL filter, in chips.         |
-| 76     | `float`  | `CN0_SNV_dB_Hz`           | C/N0 estimate, in dB-Hz.                    |
-| 80     | `float`  | `carrier_lock_test`       | Output of the carrier lock detector.        |
-| 84     | `float`  | `aux1`                    | Debug: remnant code phase, in samples.      |
-| 88     | `double` | `aux2`                    | Debug: the same sample count.               |
-| 96     | `uint32` | `PRN`                     | Satellite.                                  |
-| 100    | `uint64` | `TOW_ms`                  | Time of week, in ms. 0 if not known.        |
-| 108    | `uint32` | `WN`                      | Week number. 0 if not known.                |
+| Offset | Type     | Field                     | Content                                      |
+| ------ | -------- | ------------------------- | -------------------------------------------- |
+| 0      | `float`  | `abs_VE`                  | Very Early correlator, magnitude.            |
+| 4      | `float`  | `abs_E`                   | Early correlator, magnitude.                 |
+| 8      | `float`  | `abs_P`                   | Prompt correlator, magnitude.                |
+| 12     | `float`  | `abs_L`                   | Late correlator, magnitude.                  |
+| 16     | `float`  | `abs_VL`                  | Very Late correlator, magnitude.             |
+| 20     | `float`  | `Prompt_I`                | Prompt correlator, in-phase component.       |
+| 24     | `float`  | `Prompt_Q`                | Prompt correlator, quadrature component.     |
+| 28     | `uint64` | `PRN_start_sample_count`  | Sample at which the next code period starts. |
+| 36     | `double` | `acc_carrier_phase_rad`   | Accumulated carrier phase, in rad.           |
+| 44     | `float`  | `carrier_doppler_hz`      | Doppler shift, in Hz.                        |
+| 48     | `float`  | `carrier_doppler_rate_hz` | Doppler rate, in Hz/s.                       |
+| 52     | `float`  | `code_freq_chips`         | Code frequency, in chips/s.                  |
+| 56     | `float`  | `code_freq_rate_chips`    | Code frequency rate, in chips/s^2.           |
+| 60     | `float`  | `carr_error_hz`           | Output of the PLL discriminator, in Hz.      |
+| 64     | `float`  | `carr_error_filt_hz`      | Output of the PLL filter, in Hz.             |
+| 68     | `float`  | `code_error_chips`        | Output of the DLL discriminator, in chips.   |
+| 72     | `float`  | `code_error_filt_chips`   | Output of the DLL filter, in chips.          |
+| 76     | `float`  | `CN0_SNV_dB_Hz`           | C/N0 estimate, in dB-Hz.                     |
+| 80     | `float`  | `carrier_lock_test`       | Output of the carrier lock detector.         |
+| 84     | `float`  | `aux1`                    | Remnant code phase, in samples.              |
+| 88     | `double` | `aux2`                    | Same value as `PRN_start_sample_count`.      |
+| 96     | `uint32` | `PRN`                     | Satellite.                                   |
+| 100    | `uint64` | `TOW_ms`                  | Time of week, in ms. 0 if not known.         |
+| 108    | `uint32` | `WN`                      | Week number. 0 if not known.                 |
 
 All values are in the byte order of the host, with no padding. `TOW_ms` and `WN`
-are only filled with `GNSS-SDR.tow_to_trk=true`.
+are only filled with `GNSS-SDR.tow_to_trk=true`. `PRN_start_sample_count` is
+counted at the input of the tracking block from the start of the receiver, and
+`aux1` is the fraction of a sample to add to it to get the start of the next
+code period.
 
 ## Notes for your own reader
 

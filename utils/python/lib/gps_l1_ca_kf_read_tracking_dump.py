@@ -41,7 +41,7 @@ _RECORD_FORMAT = '<' + (
     'f'    # VL  -> Magnitude of the Very Late correlator.
     'f'    # prompt_I -> Prompt correlator, In-phase component.
     'f'    # prompt_Q -> Prompt correlator, Quadrature component.
-    'Q'    # PRN_start_sample -> Sample counter from tracking start.
+    'Q'    # PRN_start_sample -> Sample at which the next code period starts.
     'd'    # acc_carrier_phase_rad -> Accumulated carrier phase, in rad.
     'f'    # carrier_doppler_hz -> KF carrier Doppler estimate, in Hz.
     'f'    # carrier_doppler_rate_hz2 -> KF carrier Doppler rate, in Hz/s.
@@ -53,8 +53,8 @@ _RECORD_FORMAT = '<' + (
     'f'    # code_nco -> KF code error estimate, in chips.
     'f'    # CN0_SNV_dB_Hz -> C/N0 estimation, in dB-Hz.
     'f'    # carrier_lock_test -> Output of the carrier lock test.
-    'f'    # var1 -> aux variable.
-    'd'    # var2 -> aux variable.
+    'f'    # var1 -> Remnant code phase, in samples, to add to PRN_start_sample.
+    'd'    # var2 -> Same value as PRN_start_sample.
     'I'    # PRN -> Satellite ID.
 )
 

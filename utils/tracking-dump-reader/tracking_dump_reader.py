@@ -52,7 +52,7 @@ RECORD_FIELDS = (
     ("abs_VL", "f"),  # Very Late correlator, magnitude
     ("Prompt_I", "f"),  # Prompt correlator, in-phase
     ("Prompt_Q", "f"),  # Prompt correlator, quadrature
-    ("PRN_start_sample_count", "Q"),  # sample count at the end of the correlation
+    ("PRN_start_sample_count", "Q"),  # sample at which the next code period starts
     ("acc_carrier_phase_rad", "d"),  # accumulated carrier phase [rad]
     ("carrier_doppler_hz", "f"),  # Doppler shift [Hz]
     ("carrier_doppler_rate_hz", "f"),  # Doppler rate [Hz/s]
@@ -64,8 +64,8 @@ RECORD_FIELDS = (
     ("code_error_filt_chips", "f"),  # DLL filter output [chips]
     ("CN0_SNV_dB_Hz", "f"),  # C/N0 estimate [dB-Hz]
     ("carrier_lock_test", "f"),  # carrier lock detector
-    ("aux1", "f"),  # debug: remnant code phase [samples]
-    ("aux2", "d"),  # debug: the same sample count
+    ("aux1", "f"),  # remnant code phase [samples], to add to PRN_start_sample_count
+    ("aux2", "d"),  # same value as PRN_start_sample_count
     ("PRN", "I"),  # satellite
     ("TOW_ms", "Q"),  # time of week [ms], 0 if not known
     ("WN", "I"),  # week number, 0 if not known

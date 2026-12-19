@@ -79,6 +79,7 @@ while ne(ftell(fileID), filesize)
     navsol.PDOP(aux) = fread(fileID, 1, 'double');
     navsol.HDOP(aux) = fread(fileID, 1, 'double');
     navsol.VDOP(aux) = fread(fileID, 1, 'double');
+    navsol.has_corrected_sats(aux) = fread(fileID, 1, 'uint8');
     aux = aux + 1;
 end
 fclose(fileID);

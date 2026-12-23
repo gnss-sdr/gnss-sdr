@@ -30,6 +30,7 @@
 #include <cerrno>     // errno, EINTR
 #include <chrono>     // for std::chrono
 #include <cmath>      // for std::floor
+#include <cstdio>     // std::snprintf
 #include <cstring>    // std::strerror
 #include <exception>  // for std::exception
 #include <fcntl.h>    // open, O_RDWR, O_CLOEXEC
@@ -376,7 +377,7 @@ void ZCU208SignalSourceFPGA::open_clk104_mux(const std::string& controller)
             request.offsets[0] = 0;
             request.offsets[1] = 1;
             request.num_lines = 2;
-            std::strcpy(request.consumer, "gnss-sdr-clk104");
+            std::snprintf(request.consumer, sizeof(request.consumer), "%s", "gnss-sdr-clk104");
             request.config.flags = GPIO_V2_LINE_FLAG_OUTPUT;
             request.config.num_attrs = 1;
             request.config.attrs[0].attr.id = GPIO_V2_LINE_ATTR_ID_OUTPUT_VALUES;

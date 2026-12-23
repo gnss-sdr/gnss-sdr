@@ -23,6 +23,7 @@
 #define GNSS_SDR_NMEA_PRINTER_H
 
 #include <boost/date_time/posix_time/ptime.hpp>  // for ptime
+#include <cstdint>                               // for int32_t
 #include <fstream>                               // for ofstream
 #include <memory>                                // for shared_ptr
 #include <string>                                // for string
@@ -47,7 +48,7 @@ public:
     /*!
      * \brief Default constructor.
      */
-    Nmea_Printer(const std::string& filename, bool flag_nmea_output_file, bool flag_nmea_tty_port, std::string nmea_dump_devname, const std::string& base_path = ".");
+    Nmea_Printer(const std::string& filename, bool flag_nmea_output_file, bool flag_nmea_tty_port, std::string nmea_dump_devname, const std::string& base_path = ".", int32_t nmea_dump_baudrate = 9600);
 
     /*!
      * \brief Default destructor.
@@ -70,7 +71,6 @@ public:
     std::string get_GPGSA(const Rtklib_Solver* const pvt_data) const;
 
 private:
-    int init_serial(const std::string& serial_device);  // serial port control
     void close_serial() const;
     std::string get_GPGGA() const;  // fix data
     std::string get_GPGSV() const;  // satellite data

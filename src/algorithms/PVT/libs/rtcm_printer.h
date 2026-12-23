@@ -61,7 +61,8 @@ public:
         const std::string& rtcm_dump_devname,
         uint32_t signal_enabled_flags,
         bool time_tag_name = true,
-        const std::string& base_path = ".");
+        const std::string& base_path = ".",
+        int32_t rtcm_dump_baudrate = 9600);
 
     /*!
      * \brief Default destructor.
@@ -200,7 +201,6 @@ private:
     bool Print_IGM03(const Galileo_HAS_data& has_data);                                 // SSR Combined Orbit & Clock Corrections
     bool Print_IGM05(const Galileo_HAS_data& has_data);                                 // SSR Bias Corrections
 
-    int32_t init_serial(const std::string& serial_device);  // serial port control
     void close_serial() const;
     bool Print_Message(const std::string& message);
 

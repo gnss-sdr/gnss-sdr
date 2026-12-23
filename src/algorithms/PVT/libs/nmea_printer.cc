@@ -23,12 +23,11 @@
 #include "gnss_sdr_filesystem.h"
 #include "rtklib_solution.h"
 #include "rtklib_solver.h"
+#include "serial_port.h"
 #include <array>
-#include <cstdint>
 #include <exception>
-#include <fcntl.h>
 #include <iostream>  // for cout, cerr
-#include <termios.h>
+#include <unistd.h>  // for close, write
 #include <utility>
 
 #if USE_GLOG_AND_GFLAGS
@@ -42,8 +41,9 @@ Nmea_Printer::Nmea_Printer(const std::string& filename,
     bool flag_nmea_output_file,
     bool flag_nmea_tty_port,
     std::string nmea_dump_devname,
-    const std::string& base_path) : nmea_base_path(base_path),
-                                    d_flag_nmea_output_file(flag_nmea_output_file)
+    const std::string& base_path,
+    int32_t nmea_dump_baudrate) : nmea_base_path(base_path),
+                                  d_flag_nmea_output_file(flag_nmea_output_file)
 {
     if (d_flag_nmea_output_file == true)
         {
@@ -103,7 +103,7 @@ Nmea_Printer::Nmea_Printer(const std::string& filename,
     nmea_devname = std::move(nmea_dump_devname);
     if (flag_nmea_tty_port == true)
         {
-            nmea_dev_descriptor = init_serial(nmea_devname);
+            nmea_dev_descriptor = serial_port_open(nmea_devname, nmea_dump_baudrate);
             if (nmea_dev_descriptor != -1)
                 {
                     DLOG(INFO) << "NMEA printer writing on " << nmea_devname.c_str();
@@ -165,44 +165,6 @@ Nmea_Printer::~Nmea_Printer() noexcept
         {
             std::cerr << "Unknown exception while closing NMEA serial port." << std::endl;
         }
-}
-
-
-int Nmea_Printer::init_serial(const std::string& serial_device)
-{
-    /*!
-     * Opens the serial device and sets the default baud rate for a NMEA transmission (9600,8,N,1)
-     */
-    int fd = 0;
-    // clang-format off
-    struct termios options{};
-    // clang-format on
-    const int64_t BAUD = B9600;  // BAUD  =  B38400;
-    const int64_t DATABITS = CS8;
-    const int64_t STOPBITS = 0;
-    const int64_t PARITYON = 0;
-    const int64_t PARITY = 0;
-
-    fd = open(serial_device.c_str(), O_RDWR | O_NOCTTY | O_NDELAY | O_CLOEXEC);
-    if (fd == -1)
-        {
-            return fd;  // failed to open TTY port
-        }
-
-    if (fcntl(fd, F_SETFL, 0) == -1)
-        {
-            LOG(INFO) << "Error enabling direct I/O";  // clear all flags on descriptor, enable direct I/O
-        }
-    tcgetattr(fd, &options);  // read serial port options
-
-    options.c_cflag = BAUD | DATABITS | STOPBITS | PARITYON | PARITY | CLOCAL | CREAD;
-    // enable receiver, set 8 bit data, ignore control lines
-    // options.c_cflag |= (CLOCAL | CREAD | CS8);
-    options.c_iflag = IGNPAR;
-
-    // set the new port options
-    tcsetattr(fd, TCSANOW, &options);
-    return fd;
 }
 
 

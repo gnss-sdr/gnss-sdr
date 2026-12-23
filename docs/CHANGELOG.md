@@ -527,6 +527,9 @@ All notable changes to GNSS-SDR will be documented in this file.
   directory. With `--output_dir`, the log files are also written there unless
   `--log_dir` is set. The directory is created if needed; if it cannot be used,
   the receiver warns and runs with file outputs disabled.
+- Added the `PVT.nmea_dump_baudrate` and `PVT.rtcm_dump_baudrate` configuration
+  parameters, which set the line speed of the NMEA and RTCM serial devices (9600
+  baud by default).
 
 See the definitions of concepts and metrics at
 https://gnss-sdr.org/design-forces/

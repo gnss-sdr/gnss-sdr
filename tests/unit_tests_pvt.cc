@@ -46,6 +46,7 @@
 #include "unit-tests/signal-processing-blocks/pvt/rtklib_udpos_test.cc"
 #include "unit-tests/signal-processing-blocks/pvt/sbas_rtklib_corrections_test.cc"
 #include "unit-tests/signal-processing-blocks/pvt/serdes_monitor_pvt_test.cc"
+#include "unit-tests/signal-processing-blocks/pvt/serial_port_test.cc"
 
 #if EXTRA_TESTS
 // #include "unit-tests/signal-processing-blocks/pvt/rtklib_solver_test.cc"

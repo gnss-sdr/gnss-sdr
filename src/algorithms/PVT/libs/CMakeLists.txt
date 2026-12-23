@@ -26,6 +26,7 @@ set(PVT_LIB_SOURCES
     rtcm.cc
     rtklib_solver.cc
     sbas_rtklib_corrections.cc
+    serial_port.cc
     monitor_pvt_udp_sink.cc
     monitor_ephemeris_udp_sink.cc
     has_csv_printer.cc
@@ -53,6 +54,7 @@ set(PVT_LIB_HEADERS
     rtcm.h
     rtklib_solver.h
     sbas_rtklib_corrections.h
+    serial_port.h
     monitor_pvt_udp_sink.h
     monitor_pvt.h
     serdes_monitor_pvt.h

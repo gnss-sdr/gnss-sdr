@@ -29,14 +29,13 @@
 #include "gps_ephemeris.h"
 #include "rtcm.h"
 #include "rtklib_solver.h"
+#include "serial_port.h"
 #include <boost/exception/diagnostic_information.hpp>
 #include <ctime>      // for tm
 #include <exception>  // for exception
-#include <fcntl.h>    // for O_RDWR
 #include <iostream>   // for cout, cerr
 #include <iterator>   // for next
 #include <set>        // for set
-#include <termios.h>  // for tcgetattr
 #include <unistd.h>   // for close, write
 #include <utility>    // for make_pair, move
 #include <vector>     // for std::vector
@@ -201,13 +200,14 @@ Rtcm_Printer::Rtcm_Printer(const std::string& filename,
     const std::string& rtcm_dump_devname,
     uint32_t signal_enabled_flags,
     bool time_tag_name,
-    const std::string& base_path) : rtcm_base_path(base_path),
-                                    rtcm_devname(rtcm_dump_devname),
-                                    port(rtcm_tcp_port),
-                                    station_id(rtcm_station_id),
-                                    d_rtcm_has_written_once(false),
-                                    d_rtcm_file_dump(flag_rtcm_file_dump),
-                                    d_flags(signal_enabled_flags)
+    const std::string& base_path,
+    int32_t rtcm_dump_baudrate) : rtcm_base_path(base_path),
+                                  rtcm_devname(rtcm_dump_devname),
+                                  port(rtcm_tcp_port),
+                                  station_id(rtcm_station_id),
+                                  d_rtcm_has_written_once(false),
+                                  d_rtcm_file_dump(flag_rtcm_file_dump),
+                                  d_flags(signal_enabled_flags)
 {
     const boost::posix_time::ptime pt = boost::posix_time::second_clock::local_time();
     const tm timeinfo = boost::posix_time::to_tm(pt);
@@ -303,7 +303,7 @@ Rtcm_Printer::Rtcm_Printer(const std::string& filename,
 
     if (flag_rtcm_tty_port == true)
         {
-            rtcm_dev_descriptor = init_serial(rtcm_devname.c_str());
+            rtcm_dev_descriptor = serial_port_open(rtcm_devname, rtcm_dump_baudrate);
             if (rtcm_dev_descriptor != -1)
                 {
                     DLOG(INFO) << "RTCM printer writing on " << rtcm_devname.c_str();
@@ -989,44 +989,6 @@ bool Rtcm_Printer::Print_IGM05(const Galileo_HAS_data& has_data)
             Rtcm_Printer::Print_Message(s);
         }
     return true;
-}
-
-
-int Rtcm_Printer::init_serial(const std::string& serial_device)
-{
-    /*
-     * Opens the serial device and sets the default baud rate for a RTCM transmission (9600,8,N,1)
-     */
-    int32_t fd = 0;
-    // clang-format off
-    struct termios options{};
-    // clang-format on
-    const int64_t BAUD = B9600;  // BAUD  =  B38400;
-    const int64_t DATABITS = CS8;
-    const int64_t STOPBITS = 0;
-    const int64_t PARITYON = 0;
-    const int64_t PARITY = 0;
-
-    fd = open(serial_device.c_str(), O_RDWR | O_NOCTTY | O_NDELAY | O_CLOEXEC);
-    if (fd == -1)
-        {
-            return fd;  // failed to open TTY port
-        }
-
-    if (fcntl(fd, F_SETFL, 0) == -1)
-        {
-            LOG(INFO) << "Error enabling direct I/O";  // clear all flags on descriptor, enable direct I/O
-        }
-    tcgetattr(fd, &options);  // read serial port options
-
-    options.c_cflag = BAUD | DATABITS | STOPBITS | PARITYON | PARITY | CLOCAL | CREAD;
-    // enable receiver, set 8 bit data, ignore control lines
-    // options.c_cflag |= (CLOCAL | CREAD | CS8);
-    options.c_iflag = IGNPAR;
-
-    // set the new port options
-    tcsetattr(fd, TCSANOW, &options);
-    return fd;
 }
 
 

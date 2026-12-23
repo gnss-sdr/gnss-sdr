@@ -86,13 +86,12 @@ serial_t *openserial(const char *path, int mode, char *msg)
     int stopb = 1;
     char *p;
     char parity = 'N';
-    char dev[128];
-    char port[128] = "";
-    port[127] = '\0';
+    std::string port(path);
     char fctr[64] = "";
 
     const speed_t bs[] = {
         B300, B600, B1200, B2400, B4800, B9600, B19200, B38400, B57600, B115200, B230400};
+    const int nbr = static_cast<int>(sizeof(br) / sizeof(br[0]));
     struct termios ios{};
     int rw = 0;
     tracet(3, "openserial: path=%s mode=%d\n", path, mode);
@@ -104,24 +103,18 @@ serial_t *openserial(const char *path, int mode, char *msg)
 
     if ((p = strchr(const_cast<char *>(path), ':')))
         {
-            strncpy(port, path, p - path);
-            port[p - path] = '\0';
-            sscanf(p, ":%d:%d:%c:%d:%s", &brate, &bsize, &parity, &stopb, fctr);
-        }
-    else if (strlen(path) < 128)
-        {
-            std::strncpy(port, path, 127);
-            port[127] = '\0';
+            port.resize(p - path);
+            sscanf(p, ":%d:%d:%c:%d:%63s", &brate, &bsize, &parity, &stopb, fctr);
         }
 
-    for (i = 0; i < 10; i++)
+    for (i = 0; i < nbr; i++)
         {
             if (br[i] == brate)
                 {
                     break;
                 }
         }
-    if (i >= 11)
+    if (i >= nbr)
         {
             std::snprintf(msg, MAXSTRMSG, "bitrate error (%d)", brate);
             tracet(1, "openserial: %s path=%s\n", msg, path);
@@ -129,17 +122,7 @@ serial_t *openserial(const char *path, int mode, char *msg)
             return nullptr;
         }
     parity = static_cast<char>(toupper(static_cast<int>(parity)));
-    std::string s_aux = "/dev/"s + std::string(port);
-    s_aux.resize(128, '\0');
-    int n = s_aux.length();
-    for (i = 0; i < n; i++)
-        {
-            dev[i] = s_aux[i];
-        }
-    if (n == 0)
-        {
-            dev[0] = '\0';
-        }
+    const std::string dev = "/dev/"s + port;
 
     if ((mode & STR_MODE_R) && (mode & STR_MODE_W))
         {
@@ -154,13 +137,16 @@ serial_t *openserial(const char *path, int mode, char *msg)
             rw = O_WRONLY;
         }
 
-    if ((serial->dev = open(dev, rw | O_NOCTTY | O_NONBLOCK)) < 0)
+    const int fd = open(dev.c_str(), rw | O_NOCTTY | O_NONBLOCK);
+    if (fd < 0)  // serial->dev can be unsigned
         {
             std::snprintf(msg, MAXSTRMSG, "device open error (%d)", errno);
-            tracet(1, "openserial: %s dev=%s\n", msg, dev);
+            tracet(1, "openserial: %s dev=%s\n", msg, dev.c_str());
             free(serial);
             return nullptr;
         }
+    serial->dev = static_cast<dev_t>(fd);
+    serial->error = 0;
     tcgetattr(serial->dev, &ios);
     ios.c_iflag = 0;
     ios.c_oflag = 0;
@@ -169,6 +155,8 @@ serial_t *openserial(const char *path, int mode, char *msg)
     ios.c_cc[VTIME] = 0;
     cfsetospeed(&ios, bs[i]);
     cfsetispeed(&ios, bs[i]);
+    // drop the framing left by a previous user of the port
+    ios.c_cflag &= ~static_cast<tcflag_t>(CSIZE | PARENB | PARODD | CSTOPB | CRTSCTS);
     ios.c_cflag |= bsize == 7 ? CS7 : CS8;
     ios.c_cflag |= parity == 'O' ? (PARENB | PARODD) : (parity == 'E' ? PARENB : 0);
     ios.c_cflag |= stopb == 2 ? CSTOPB : 0;

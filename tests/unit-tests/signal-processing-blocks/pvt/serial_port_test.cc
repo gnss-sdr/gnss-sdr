@@ -14,6 +14,7 @@
  * -----------------------------------------------------------------------------
  */
 
+#include "an_packet_printer.h"
 #include "nmea_printer.h"
 #include "rtcm_printer.h"
 #include "serial_port.h"
@@ -21,6 +22,7 @@
 #include <gtest/gtest.h>
 #include <cstdlib>  // for posix_openpt, grantpt, unlockpt, ptsname
 #include <fcntl.h>
+#include <poll.h>
 #include <string>
 #include <termios.h>
 #include <unistd.h>
@@ -79,6 +81,25 @@ public:
     bool get_settings(termios* settings) const
     {
         return tcgetattr(d_slave, settings) == 0;
+    }
+
+    //! Reads what was written to the slave device
+    std::string receive() const
+    {
+        std::string data;
+        pollfd master = pollfd();
+        master.fd = d_master;
+        master.events = POLLIN;
+        if (poll(&master, 1, 1000) == 1)
+            {
+                char buffer[64];
+                const ssize_t n = read(d_master, buffer, sizeof(buffer));
+                if (n > 0)
+                    {
+                        data.assign(buffer, static_cast<size_t>(n));
+                    }
+            }
+        return data;
     }
 
 private:
@@ -140,6 +161,15 @@ TEST(SerialPortTest, SetsLineSpeed)
     EXPECT_NE(0U, settings.c_cflag & CLOCAL);
     EXPECT_NE(0U, settings.c_cflag & CREAD);
 
+    // bytes are sent as written
+    EXPECT_EQ(0U, settings.c_oflag & OPOST);
+    const std::string sent("\xD3\n\r\n\x55", 5);
+    ASSERT_EQ(static_cast<ssize_t>(sent.size()), write(fd, sent.data(), sent.size()));
+    EXPECT_EQ(sent, pty.receive());
+
+    // what the device sends is not echoed back
+    EXPECT_EQ(0U, settings.c_lflag & ECHO);
+
     // the descriptor stays in blocking mode
     const int flags = fcntl(fd, F_GETFL);
     ASSERT_NE(-1, flags);
@@ -196,5 +226,10 @@ TEST(SerialPortTest, PrintersSetLineSpeed)
         const Rtcm_Printer rtcm_printer("", false, false, true, 2101, 1234, pty.slave_name(), GPS_1C);
         ASSERT_TRUE(pty.get_settings(&settings));
         EXPECT_EQ(static_cast<speed_t>(B9600), cfgetospeed(&settings));
+    }
+    {
+        const An_Packet_Printer an_printer(pty.slave_name());
+        ASSERT_TRUE(pty.get_settings(&settings));
+        EXPECT_EQ(static_cast<speed_t>(B115200), cfgetospeed(&settings));
     }
 }

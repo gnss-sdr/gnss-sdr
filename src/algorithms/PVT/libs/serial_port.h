@@ -36,7 +36,8 @@ speed_t serial_port_speed(int32_t baudrate);
 
 /*!
  * \brief Sets a terminal to 8 data bits, no parity and one stop bit at the
- * given speed, in baud. Returns false if the settings could not be applied.
+ * given speed, in baud, with no output processing. Returns false if the
+ * settings could not be applied.
  */
 bool serial_port_configure(int fd, int32_t baudrate);
 

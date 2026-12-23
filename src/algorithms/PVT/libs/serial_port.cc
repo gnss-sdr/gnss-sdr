@@ -16,7 +16,9 @@
  */
 
 #include "serial_port.h"
-#include <fcntl.h>  // for open, fcntl
+#include <cerrno>        // for errno
+#include <fcntl.h>       // for open, fcntl
+#include <system_error>  // for std::generic_category
 
 #if USE_GLOG_AND_GFLAGS
 #include <glog/logging.h>
@@ -93,6 +95,10 @@ bool serial_port_configure(int fd, int32_t baudrate)
     // 8 data bits, no parity, one stop bit, enable receiver, ignore control lines
     options.c_cflag = CS8 | CLOCAL | CREAD;
     options.c_iflag = IGNPAR;
+    // send the bytes as written, with no newline translation
+    options.c_oflag &= ~static_cast<tcflag_t>(OPOST | ONLCR);
+    // do not echo back what the device sends
+    options.c_lflag = 0;
     if (cfsetispeed(&options, speed) == -1 || cfsetospeed(&options, speed) == -1)
         {
             return false;
@@ -117,7 +123,9 @@ int serial_port_open(const std::string& serial_device, int32_t baudrate)
     const int fd = open(serial_device.c_str(), O_RDWR | O_NOCTTY | O_NDELAY | O_CLOEXEC);
     if (fd == -1)
         {
-            return fd;  // failed to open TTY port
+            const int error = errno;
+            LOG(WARNING) << "Could not open the serial device " << serial_device << ": " << std::generic_category().message(error);
+            return fd;
         }
 
     if (fcntl(fd, F_SETFL, 0) == -1)

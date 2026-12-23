@@ -20,12 +20,11 @@
 
 #include "an_packet_printer.h"
 #include "rtklib_solver.h"  // for Rtklib_Solver
+#include "serial_port.h"    // for serial_port_open
 #include <cmath>            // for M_PI
 #include <cstring>          // for memcpy
-#include <fcntl.h>          // for fcntl
 #include <iostream>         // for std::cerr
 #include <limits>           // std::numeric_limits
-#include <termios.h>        // values for termios
 #include <unistd.h>         // for write(), read(), close()
 
 #if USE_GLOG_AND_GFLAGS
@@ -38,7 +37,7 @@
 An_Packet_Printer::An_Packet_Printer(const std::string& an_dump_devname)
     : d_start(std::chrono::system_clock::now()),
       d_an_devname(an_dump_devname),
-      d_an_dev_descriptor(init_serial(d_an_devname))
+      d_an_dev_descriptor(serial_port_open(d_an_devname, 115200))  // 115200 baud, 8N1
 {
     if (d_an_dev_descriptor != -1)
         {
@@ -321,44 +320,4 @@ uint16_t An_Packet_Printer::calculate_crc16(const void* data, uint16_t length) c
             crc = static_cast<uint16_t>((crc << 8) ^ d_crc16_table[(crc >> 8) ^ bytes[i]]);
         }
     return crc;
-}
-
-
-/*
- * Opens the serial device and sets the default baud rate for a transmission (115200,8,N,1)
- */
-int An_Packet_Printer::init_serial(const std::string& serial_device)
-{
-    int fd = 0;
-    // clang-format off
-    struct termios options{};
-    // clang-format on
-    const int64_t BAUD = B115200;
-    const int64_t DATABITS = CS8;
-    const int64_t STOPBITS = 0;
-    const int64_t PARITYON = 0;
-    const int64_t PARITY = 0;
-
-    fd = open(serial_device.c_str(), O_RDWR | O_NOCTTY | O_NDELAY | O_CLOEXEC);
-    if (fd == -1)
-        {
-            return fd;  // failed to open TTY port
-        }
-
-    if (fcntl(fd, F_SETFL, 0) == -1)
-        {
-            LOG(INFO) << "Error enabling direct I/O";  // clear all flags on descriptor, enable direct I/O
-        }
-    tcgetattr(fd, &options);  // read serial port options
-
-    options.c_cflag = BAUD | DATABITS | STOPBITS | PARITYON | PARITY | CLOCAL | CREAD;
-    // enable receiver, set 8 bit data, ignore control lines
-    // options.c_cflag |= (CLOCAL | CREAD | CS8);
-    options.c_iflag = IGNPAR;
-    // Output flags: disable \n to \r\n conversion and all post-processing
-    options.c_oflag &= ~(ONLCR | OPOST);
-
-    // set the new port options
-    tcsetattr(fd, TCSANOW, &options);
-    return fd;
 }

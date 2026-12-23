@@ -111,7 +111,6 @@ private:
     const size_t SDR_GNSS_PACKET_LENGTH = 113;
     const uint8_t SDR_GNSS_PACKET_ID = 201;
 
-    int init_serial(const std::string& serial_device);
     void update_sdr_gnss_packet(sdr_gnss_packet_t* _packet, const Rtklib_Solver* const pvt, const std::map<int, Gnss_Synchro>& gnss_observables_map) const;
     void encode_gnss_cttc_packet(sdr_gnss_packet_t* sdr_gnss_packet, an_packet_t* _packet) const;
     uint16_t calculate_crc16(const void* data, uint16_t length) const;

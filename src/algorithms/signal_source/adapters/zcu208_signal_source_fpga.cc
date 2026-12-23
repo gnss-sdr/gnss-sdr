@@ -34,7 +34,7 @@
 #include <exception>  // for std::exception
 #include <fcntl.h>    // open, O_RDWR, O_CLOEXEC
 #include <iostream>   // for std::cout
-#include <iterator>   // for std::begin, std::end
+#include <iterator>   // for std::size
 #include <linux/gpio.h>
 #include <linux/i2c-dev.h>  // I2C_FUNCS, I2C_RDWR, i2c_rdwr_ioctl_data
 #include <linux/i2c.h>      // i2c_msg, I2C_FUNC_I2C
@@ -156,6 +156,8 @@ ZCU208SignalSourceFPGA::ZCU208SignalSourceFPGA(const ConfigurationInterface* con
             throw;
         }
 
+    // Close the CLK104 devices even if the try block throws a type that
+    // the first catch cannot handle. Exceptions rethrown there skip this catch.
     catch (...)
         {
             close_clk104_devices();
@@ -231,7 +233,7 @@ ZCU208SignalSourceFPGA::~ZCU208SignalSourceFPGA()
                             }
                     };
                     // LMX2594 R0: set POWERDOWN and clear FCAL_EN, preserving the other bits.
-                    const auto lmx_r0 = lmx_profile[sizeof(lmx_profile) / sizeof(lmx_profile[0]) - 1];
+                    const auto lmx_r0 = lmx_profile[std::size(lmx_profile) - 1].value;
                     power_down(0x08, (lmx_r0 & ~uint32_t{0x08}) | uint32_t{0x01}, "ADC LMX");
                     // LMK register 0x0002: POWERDOWN=1. Disable the reference last.
                     power_down(0x02, 0x000201u, "LMK");
@@ -519,7 +521,7 @@ uint16_t ZCU208SignalSourceFPGA::read_register(bool lmk, unsigned address)
     return lmk ? reply[2] : (reply[1] << 8) | reply[2];
 }
 
-// TI SNAS605AS table 11. Exclude reset, reserved bits and fixed writes.
+// LMK04828 readback verification masks exclude reset bits, reserved bits and fixed register writes.
 uint16_t ZCU208SignalSourceFPGA::lmk_mask(unsigned address)
 {
     if (address == 0) return 0x10;
@@ -529,15 +531,7 @@ uint16_t ZCU208SignalSourceFPGA::lmk_mask(unsigned address)
             constexpr uint8_t output[] = {0x7f, 0xff, 0, 0xff, 0x7f, 0x1f, 0xff, 0xff};
             return output[address % 8];
         }
-    constexpr uint8_t masks[] = {
-        0x7f, 0x07, 0x1f, 0xff, 0x1f, 0xff, 0x03, 0x1f,  // 138
-        0xff, 0xff, 0x1f, 0xff, 0xff, 0x00, 0x3f, 0xff,  // 140
-        0x3f, 0x7f, 0x3f, 0xff, 0xff, 0x3f, 0xff, 0xff,  // 148
-        0x5f, 0x3f, 0xff, 0x3f, 0xff, 0x3f, 0xff, 0x3f,  // 150
-        0xff, 0x3f, 0xff, 0xff, 0x3f, 0xff, 0x3f, 0xff,  // 158
-        0x0f, 0xff, 0xff, 0x03, 0xff, 0xff, 0x07, 0xff,  // 160
-        0xff, 0x7e, 0x7f, 0xff, 0x3f, 0xff, 0xff};       // 168
-    if (address >= 0x138 && address <= 0x16e) return masks[address - 0x138];
+    if (address >= 0x138 && address <= 0x16e) return LMK_REGISTER_MASKS[address - 0x138];
     if (address == 0x173) return 0x60;
     if (address == 0x17c || address == 0x17d) return 0xff;
     return 0;
@@ -730,8 +724,18 @@ ZCU208SignalSourceFPGA::ClockPlan ZCU208SignalSourceFPGA::compute_clock_plan(
             throw std::invalid_argument("LMX feedback divider is outside the supported integer-N range");
         }
 
-    plan.lmk_registers.assign(std::begin(lmk_profile), std::end(lmk_profile));
-    plan.lmx_registers.assign(std::begin(lmx_profile), std::end(lmx_profile));
+    plan.lmk_registers.reserve(std::size(lmk_profile));
+    for (const auto& reg : lmk_profile)
+        {
+            plan.lmk_registers.push_back((uint32_t{reg.address} << 8) | reg.value);
+        }
+
+    plan.lmx_registers.reserve(std::size(lmx_profile));
+    for (const auto& reg : lmx_profile)
+        {
+            plan.lmx_registers.push_back((uint32_t{reg.address} << 16) | reg.value);
+        }
+
     // Change only frequency/input fields; retain fixed bits and write order.
     const auto patch = [](std::vector<uint32_t>& registers, uint32_t address,
                            unsigned shift, uint32_t mask, uint32_t value) {

@@ -3277,17 +3277,14 @@ if(ENABLE_ZCU208)
     set(TARGET_ROOTFS_PATH "")
     set(I2C_HEADERS_FOUND TRUE)
 
-    if(DEFINED ENV{SDKTARGETSYSROOT}
-       AND NOT "$ENV{SDKTARGETSYSROOT}" STREQUAL "")
+    if(DEFINED ENV{SDKTARGETSYSROOT} AND NOT "$ENV{SDKTARGETSYSROOT}" STREQUAL "")
         set(TARGET_ROOTFS_PATH "$ENV{SDKTARGETSYSROOT}")
     elseif(CMAKE_SYSROOT)
         set(TARGET_ROOTFS_PATH "${CMAKE_SYSROOT}")
     endif()
-
     if(TARGET_ROOTFS_PATH)
         set(I2C_HEADER "${TARGET_ROOTFS_PATH}/usr/include/linux/i2c.h")
         set(I2C_DEV_HEADER "${TARGET_ROOTFS_PATH}/usr/include/linux/i2c-dev.h")
-
         foreach(HEADER IN ITEMS "${I2C_HEADER}" "${I2C_DEV_HEADER}")
             if(EXISTS "${HEADER}" AND NOT IS_DIRECTORY "${HEADER}")
                 message(STATUS "Found I2C header: ${HEADER}")
@@ -3300,7 +3297,6 @@ if(ENABLE_ZCU208)
         message(STATUS "Cannot locate the target sysroot.")
         set(I2C_HEADERS_FOUND FALSE)
     endif()
-
     if(NOT I2C_HEADERS_FOUND)
         if(ENABLE_PACKAGING)
             message(STATUS

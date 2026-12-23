@@ -24,8 +24,10 @@
 #include "rtklib_solver.h"
 #include "signal_enabled_flags.h"
 #include <gtest/gtest.h>
+#include <algorithm>
 #include <array>
 #include <fstream>
+#include <limits>
 #include <string>
 
 
@@ -151,16 +153,14 @@ void NmeaPrinterTest::conf()
 
 std::string PrintGsv(const sol_t& sol, const std::array<ssat_t, MAXSAT>& ssat)
 {
-    std::array<unsigned char, 1024> buff{};
-    outnmea_gsv(buff.data(), &sol, ssat.data());
-    return std::string(reinterpret_cast<const char*>(buff.data()));
+    return outnmea_gsv(&sol, ssat.data());
 }
 
 
 TEST_F(NmeaPrinterTest, GsvUsesStrongestNonL1SnrAndMatchingSignalId)
 {
-    sol_t sol{};
-    std::array<ssat_t, MAXSAT> ssat{};
+    sol_t sol = sol_t();
+    std::array<ssat_t, MAXSAT> ssat{{}};
     const int galileo_sat = satno(SYS_GAL, 1);
     ASSERT_GT(galileo_sat, 0);
 
@@ -179,8 +179,8 @@ TEST_F(NmeaPrinterTest, GsvUsesStrongestNonL1SnrAndMatchingSignalId)
 
 TEST_F(NmeaPrinterTest, GsvSplitsSatellitesBySelectedSignalId)
 {
-    sol_t sol{};
-    std::array<ssat_t, MAXSAT> ssat{};
+    sol_t sol = sol_t();
+    std::array<ssat_t, MAXSAT> ssat{{}};
     const int gps_l1_sat = satno(SYS_GPS, 1);
     const int gps_l5_sat = satno(SYS_GPS, 2);
     ASSERT_GT(gps_l1_sat, 0);
@@ -209,8 +209,8 @@ TEST_F(NmeaPrinterTest, GsvSplitsSatellitesBySelectedSignalId)
 
 TEST_F(NmeaPrinterTest, GsvReportsGpsL2AndL5Snr)
 {
-    sol_t sol{};
-    std::array<ssat_t, MAXSAT> ssat{};
+    sol_t sol = sol_t();
+    std::array<ssat_t, MAXSAT> ssat{{}};
     const int gps_l2_sat = satno(SYS_GPS, 1);
     const int gps_l5_sat = satno(SYS_GPS, 2);
     ASSERT_GT(gps_l2_sat, 0);
@@ -232,6 +232,186 @@ TEST_F(NmeaPrinterTest, GsvReportsGpsL2AndL5Snr)
     EXPECT_EQ(PrintGsv(sol, ssat),
         "$GPGSV,1,1,01,01,37,201,45,,,,,,,,,,,,,5*56\r\n"
         "$GPGSV,1,1,01,02,54,170,55,,,,,,,,,,,,,7*56\r\n");
+}
+
+
+TEST_F(NmeaPrinterTest, GsvReportsSatellitesExcludedFromTheFix)
+{
+    sol_t sol = sol_t();
+    sol.stat = SOLQ_SINGLE;
+    std::array<ssat_t, MAXSAT> ssat{{}};
+    const auto set_gps = [&](int prn, double az, double el, unsigned char snr, int reason) {
+        const int sat = satno(SYS_GPS, prn);
+        ASSERT_GT(sat, 0);
+        auto& status = ssat[sat - 1];
+        status.vs = reason == EXCL_NONE;
+        status.excl = static_cast<unsigned char>(reason);
+        status.azel[0] = az * D2R;
+        status.azel[1] = el * D2R;
+        status.snr[0] = static_cast<unsigned char>(snr * 4);
+        status.code[0] = CODE_L1C;
+    };
+
+    set_gps(1, 201.0, 37.0, 51, EXCL_NONE);
+    set_gps(2, 170.0, 5.0, 42, EXCL_ELEV);
+    set_gps(3, 84.0, 44.0, 46, EXCL_RAIM);
+    set_gps(4, 256.0, -2.0, 36, EXCL_ELEV);
+    set_gps(5, 0.0, 0.0, 40, EXCL_NOPOS);
+    set_gps(6, std::numeric_limits<double>::quiet_NaN(), 25.0, 38, EXCL_NOPOS);
+    set_gps(7, 84.0, std::numeric_limits<double>::infinity(), 38, EXCL_ELEV);
+
+    EXPECT_EQ(PrintGsv(sol, ssat), "$GPGSV,1,1,03,01,37,201,51,02,05,170,42,03,44,084,46,,,,,1*5F\r\n");
+
+    std::array<unsigned char, 1024> buff{{}};
+    outnmea_gsa(buff.data(), &sol, ssat.data());
+    EXPECT_EQ(std::string(reinterpret_cast<const char*>(buff.data())), "$GPGSA,A,3,01,,,,,,,,,,,,0.0,0.0,0.0,1*2E\r\n");
+
+    sol.stat = SOLQ_NONE;
+    EXPECT_EQ(PrintGsv(sol, ssat), "$GPGSV,1,1,0,,,,,,,,,,,,,,,,*49\r\n");
+}
+
+
+TEST_F(NmeaPrinterTest, GsvPaginatesMoreThanTwelveGpsSatellites)
+{
+    sol_t sol = sol_t();
+    sol.stat = SOLQ_SINGLE;
+    std::array<ssat_t, MAXSAT> ssat{{}};
+    for (int prn = 1; prn <= 13; ++prn)
+        {
+            const int sat = satno(SYS_GPS, prn);
+            ASSERT_GT(sat, 0);
+            auto& status = ssat[sat - 1];
+            status.vs = 1;
+            status.azel[0] = prn * 10.0 * D2R;
+            status.azel[1] = 29.0 * D2R;
+            status.snr[0] = 180;
+            status.code[0] = CODE_L1C;
+        }
+
+    EXPECT_EQ(PrintGsv(sol, ssat),
+        "$GPGSV,4,1,13,01,29,010,45,02,29,020,45,03,29,030,45,04,29,040,45,1*63\r\n"
+        "$GPGSV,4,2,13,05,29,050,45,06,29,060,45,07,29,070,45,08,29,080,45,1*60\r\n"
+        "$GPGSV,4,3,13,09,29,090,45,10,29,100,45,11,29,110,45,12,29,120,45,1*61\r\n"
+        "$GPGSV,4,4,13,13,29,130,45,,,,,,,,,,,,,1*5C\r\n");
+}
+
+
+TEST_F(NmeaPrinterTest, GsvIncludesLastSbasSatellite)
+{
+    sol_t sol = sol_t();
+    sol.stat = SOLQ_SINGLE;
+    std::array<ssat_t, MAXSAT> ssat{{}};
+    const int sat = satno(SYS_SBS, MAXPRNSBS);
+    ASSERT_GT(sat, 0);
+    auto& status = ssat[sat - 1];
+    status.vs = 1;
+    status.azel[0] = 201.0 * D2R;
+    status.azel[1] = 37.0 * D2R;
+    status.snr[0] = 204;
+    status.code[0] = CODE_L1C;
+
+    // The last SBAS satellite (PRN 142) is GPGSV ID 55.
+    EXPECT_EQ(PrintGsv(sol, ssat), "$GPGSV,1,1,01,55,37,201,51,,,,,,,,,,,,,1*56\r\n");
+}
+
+
+TEST_F(NmeaPrinterTest, GsvReportsAllPagesInMultiSystemSolution)
+{
+    sol_t sol = sol_t();
+    sol.stat = SOLQ_SINGLE;
+    std::array<ssat_t, MAXSAT> ssat{{}};
+    for (const int sys : {SYS_GPS, SYS_GLO, SYS_GAL, SYS_BDS})
+        {
+            for (int prn = 1; prn <= 16; ++prn)
+                {
+                    const int sat = satno(sys, prn);
+                    ASSERT_GT(sat, 0);
+                    auto& status = ssat[sat - 1];
+                    status.vs = prn == 1;
+                    status.azel[0] = 0.0;
+                    status.azel[1] = 37.0 * D2R;
+                    status.snr[0] = 204;
+                    status.code[0] = CODE_L1C;
+                }
+        }
+
+    const std::string gsv = PrintGsv(sol, ssat);
+    EXPECT_GT(gsv.size(), 1024U);
+    EXPECT_EQ(std::count(gsv.begin(), gsv.end(), '\n'), 16);
+    EXPECT_NE(gsv.find("$BDGSV,4,4,16,13,37,000,51"), std::string::npos);
+
+    solopt_t opt = solopt_t();
+    opt.posf = SOLF_NMEA;
+    std::array<unsigned char, MAXSOLMSG> buff{{}};
+    const int n = outsolexs(buff.data(), &sol, ssat.data(), &opt);
+    const std::string output(reinterpret_cast<const char*>(buff.data()), n);
+    EXPECT_EQ(output.find("$GPGSA"), 0U);
+    ASSERT_GT(output.size(), gsv.size());
+    EXPECT_EQ(output.substr(output.size() - gsv.size()), gsv);
+}
+
+
+TEST_F(NmeaPrinterTest, GsvKeepsAzimuthBelow360)
+{
+    sol_t sol = sol_t();
+    sol.stat = SOLQ_SINGLE;
+    std::array<ssat_t, MAXSAT> ssat{{}};
+    const auto set_gps = [&](int prn, double az) {
+        const int sat = satno(SYS_GPS, prn);
+        ASSERT_GT(sat, 0);
+        auto& status = ssat[sat - 1];
+        status.vs = 1;
+        status.azel[0] = az * D2R;
+        status.azel[1] = 37.0 * D2R;
+        status.snr[0] = 204;
+        status.code[0] = CODE_L1C;
+    };
+
+    set_gps(1, 359.4);
+    set_gps(2, 359.6);
+    set_gps(3, -0.4);
+    set_gps(4, -0.6);
+
+    // An azimuth that rounds to 360 degrees is reported as 000.
+    EXPECT_EQ(PrintGsv(sol, ssat), "$GPGSV,1,1,04,01,37,359,51,02,37,000,51,03,37,000,51,04,37,359,51,1*64\r\n");
+}
+
+
+TEST_F(NmeaPrinterTest, GsvLimitsEachSignalToNineSentences)
+{
+    sol_t sol = sol_t();
+    sol.stat = SOLQ_SINGLE;
+    std::array<ssat_t, MAXSAT> ssat{{}};
+    const auto set_sat = [&](int sys, int prn, bool used) {
+        const int sat = satno(sys, prn);
+        ASSERT_GT(sat, 0);
+        auto& status = ssat[sat - 1];
+        status.vs = used;
+        status.azel[0] = 201.0 * D2R;
+        status.azel[1] = 37.0 * D2R;
+        status.snr[0] = 204;
+        status.code[0] = CODE_L1C;
+    };
+
+    // GPGSV also carries SBAS, so these 40 satellites share signal ID 1.
+    for (int prn = MINPRNGPS; prn <= MAXPRNGPS; ++prn)
+        {
+            set_sat(SYS_GPS, prn, false);
+        }
+    const int used_sbas_prn = MINPRNSBS + 7;
+    for (int prn = MINPRNSBS; prn <= used_sbas_prn; ++prn)
+        {
+            set_sat(SYS_SBS, prn, prn == used_sbas_prn);
+        }
+
+    const std::string gsv = PrintGsv(sol, ssat);
+    EXPECT_EQ(std::count(gsv.begin(), gsv.end(), '\n'), 9);
+    EXPECT_EQ(gsv.find("$GPGSV,9,1,36,01,37,201,51,02,37,201,51,03,37,201,51,04,37,201,51,1*6D\r\n"), 0U);
+    // The satellite used in the fix (PRN 127, ID 40) takes the place of an
+    // unused one (PRN 123, ID 36).
+    const std::string last_sentence("$GPGSV,9,9,36,33,37,201,51,34,37,201,51,35,37,201,51,40,37,201,51,1*64\r\n");
+    ASSERT_GT(gsv.size(), last_sentence.size());
+    EXPECT_EQ(gsv.substr(gsv.size() - last_sentence.size()), last_sentence);
 }
 
 

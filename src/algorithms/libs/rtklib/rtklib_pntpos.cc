@@ -1291,6 +1291,7 @@ int raim_fde(const obsd_t *obs, int n, const double *rs,
     int *vsat_e;
     int *excl_e;
     int sat = 0;
+    int isat = 0; /* index of the excluded observation */
 
     trace(3, "raim_fde: %s n=%2d\n", time_str(obs[0].time, 0), n);
 
@@ -1368,6 +1369,7 @@ int raim_fde(const obsd_t *obs, int n, const double *rs,
             stat = 1;
             *sol = sol_e;
             sat = obs[i].sat;
+            isat = i;
             rms = rms_e;
             vsat[i] = 0;
             set_excl(excl, i, EXCL_RAIM);
@@ -1375,6 +1377,16 @@ int raim_fde(const obsd_t *obs, int n, const double *rs,
         }
     if (stat)
         {
+            /* The excluded satellite took no part in the accepted solution, so
+               its azimuth and elevation still refer to a position computed
+               with the faulty observation. Refer them to the accepted one. */
+            double pos[3];
+            double e[3];
+            ecef2pos(sol->rr, pos);
+            if (geodist(rs + 6 * isat, sol->rr, e) > 0.0)
+                {
+                    satazel(pos, e, azel + 2 * isat);
+                }
             time2str(obs[0].time, tstr, 2);
             auto name = satno2id(sat);
             trace(2, "%s: %s excluded by raim\n", tstr + 11, name.data());

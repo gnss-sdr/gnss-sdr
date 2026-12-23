@@ -39,6 +39,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstring>
+#include <string>
 #include <vector>
 
 
@@ -242,35 +243,51 @@ static int nmea_gsv_prn(int sat)
     return prn;
 }
 
-static char *outnmea_gsv_system(char *p, const char *sentence, const ssat_t *ssat,
+static void append_gsv_sentence(std::string &out, const char *sentence)
+{
+    char tail[6];
+    unsigned int sum = 0;
+    for (const char *q = sentence + 1; *q; q++)
+        {
+            sum ^= static_cast<unsigned char>(*q);
+        }
+    std::snprintf(tail, sizeof(tail), "*%02X%c%c", sum, 0x0D, 0x0A);
+    out.append(sentence);
+    out.append(tail);
+}
+
+static void outnmea_gsv_system(std::string &out, const char *sentence, const ssat_t *ssat,
     int target_sys, int fallback_signal_id)
 {
-    char *q;
-    char *s;
-    char sum;
-    int prn;
+    // The number of sentences is a single digit in GSV, so a signal
+    // reports at most nine sentences of four satellites.
+    const int MAX_GSV_SATS = 36;
     int sys;
     int n = 0;
     std::vector<int> sats(MAXSAT);
     std::vector<int> signal_ids;
-    const int MSG_TAIL = 6;
 
-    for (int sat = 1; sat < MAXSAT && n < 12; sat++)
+    for (int sat = 1; sat <= MAXSAT; sat++)
         {
-            sys = satsys(sat, &prn);
+            sys = satsys(sat, nullptr);
             if (!nmea_gsv_has_system(sys, target_sys))
                 {
                     continue;
                 }
-            if (ssat[sat - 1].vs && ssat[sat - 1].azel[1] > 0.0)
+            // pntpos() also sets azel for observations excluded by the
+            // elevation mask or RAIM. These belong in GSV even when vs is zero.
+            const double *azel = ssat[sat - 1].azel;
+            if (!std::isfinite(azel[0]) || !std::isfinite(azel[1]) ||
+                std::abs(azel[0]) > TWO_PI || azel[1] <= 0.0 || azel[1] > HALF_PI)
                 {
-                    const int signal_id = nmea_gsv_signal(ssat + sat - 1, sys, fallback_signal_id).signal_id;
-                    if (std::find(signal_ids.begin(), signal_ids.end(), signal_id) == signal_ids.end())
-                        {
-                            signal_ids.push_back(signal_id);
-                        }
-                    sats[n++] = sat;
+                    continue;
                 }
+            const int signal_id = nmea_gsv_signal(ssat + sat - 1, sys, fallback_signal_id).signal_id;
+            if (std::find(signal_ids.begin(), signal_ids.end(), signal_id) == signal_ids.end())
+                {
+                    signal_ids.push_back(signal_id);
+                }
+            sats[n++] = sat;
         }
 
     for (const auto signal_id : signal_ids)
@@ -289,11 +306,23 @@ static char *outnmea_gsv_system(char *p, const char *sentence, const ssat_t *ssa
                         }
                 }
 
+            if (nsat > MAX_GSV_SATS)
+                {
+                    // Keep the satellites used in the fix first, then
+                    // list the selection by satellite number again.
+                    const auto first = signal_sats.begin();
+                    std::stable_partition(first, first + nsat,
+                        [ssat](int sat) { return ssat[sat - 1].vs != 0; });
+                    nsat = MAX_GSV_SATS;
+                    std::sort(first, first + nsat);
+                }
+
             nmsg = nsat <= 0 ? 0 : (nsat - 1) / 4 + 1;
 
             for (int i = k = 0; i < nmsg; i++)
                 {
-                    s = p;
+                    char s[MAXSOLBUF];
+                    char *p = s;
                     p += std::snprintf(p, MAXSOLBUF, "%s,%d,%d,%02d", sentence, nmsg, i + 1, nsat);
 
                     for (int j = 0; j < 4; j++, k++)
@@ -303,14 +332,16 @@ static char *outnmea_gsv_system(char *p, const char *sentence, const ssat_t *ssa
                                     const int sat = signal_sats[k];
                                     const nmea_gsv_signal_t signal = nmea_gsv_signal(ssat + sat - 1,
                                         satsys(sat, nullptr), fallback_signal_id);
-                                    double az = ssat[sat - 1].azel[0] * R2D;
-                                    if (az < 0.0)
+                                    // Round before wrapping, so that 359.5 degrees
+                                    // and above are reported as 000, not as 360.
+                                    int az = static_cast<int>(std::lround(ssat[sat - 1].azel[0] * R2D)) % 360;
+                                    if (az < 0)
                                         {
-                                            az += 360.0;
+                                            az += 360;
                                         }
                                     const double el = ssat[sat - 1].azel[1] * R2D;
                                     const double snr = signal.snr * 0.25;
-                                    p += std::snprintf(p, MAXSOLBUF - (p - s), ",%02d,%02.0f,%03.0f,%02.0f",
+                                    p += std::snprintf(p, MAXSOLBUF - (p - s), ",%02d,%02.0f,%03d,%02.0f",
                                         nmea_gsv_prn(sat), el, az, snr);
                                 }
                             else
@@ -318,15 +349,10 @@ static char *outnmea_gsv_system(char *p, const char *sentence, const ssat_t *ssa
                                     p += std::snprintf(p, MAXSOLBUF - (p - s), ",,,,");
                                 }
                         }
-                    p += std::snprintf(p, MAXSOLBUF - (p - s), ",%d", signal_id);
-                    for (q = s + 1, sum = 0; *q; q++)
-                        {
-                            sum ^= *q; /* check-sum */
-                        }
-                    p += std::snprintf(p, MSG_TAIL, "*%02X%c%c", sum, 0x0D, 0x0A);
+                    std::snprintf(p, MAXSOLBUF - (p - s), ",%d", signal_id);
+                    append_gsv_sentence(out, s);
                 }
         }
-    return p;
 }
 
 
@@ -2161,32 +2187,23 @@ int outnmea_gsa(unsigned char *buff, const sol_t *sol,
 
 
 /* output solution in the form of nmea GSV sentence --------------------------*/
-int outnmea_gsv(unsigned char *buff, const sol_t *sol,
-    const ssat_t *ssat)
+std::string outnmea_gsv(const sol_t *sol, const ssat_t *ssat)
 {
-    char *p = reinterpret_cast<char *>(buff);
-    char *q;
-    char sum;
-    const int MSG_TAIL = 6;
+    std::string out;
 
     trace(3, "outnmea_gsv:\n");
 
     if (sol->stat <= SOLQ_NONE)
         {
-            p += std::snprintf(p, MAXSOLBUF, "$GPGSV,1,1,0,,,,,,,,,,,,,,,,");
-            for (q = reinterpret_cast<char *>(buff) + 1, sum = 0; *q; q++)
-                {
-                    sum ^= *q;
-                }
-            p += std::snprintf(p, MSG_TAIL, "*%02X%c%c", sum, 0x0D, 0x0A);
-            return p - reinterpret_cast<char *>(buff);
+            append_gsv_sentence(out, "$GPGSV,1,1,0,,,,,,,,,,,,,,,,");
+            return out;
         }
-    p = outnmea_gsv_system(p, "$GPGSV", ssat, SYS_GPS, 1);
-    p = outnmea_gsv_system(p, "$GLGSV", ssat, SYS_GLO, 1);
-    p = outnmea_gsv_system(p, "$GAGSV", ssat, SYS_GAL, 7);
-    p = outnmea_gsv_system(p, "$QZGSV", ssat, SYS_QZS, 1);
-    p = outnmea_gsv_system(p, "$BDGSV", ssat, SYS_BDS, 1);
-    return p - reinterpret_cast<char *>(buff);
+    outnmea_gsv_system(out, "$GPGSV", ssat, SYS_GPS, 1);
+    outnmea_gsv_system(out, "$GLGSV", ssat, SYS_GLO, 1);
+    outnmea_gsv_system(out, "$GAGSV", ssat, SYS_GAL, 7);
+    outnmea_gsv_system(out, "$QZGSV", ssat, SYS_QZS, 1);
+    outnmea_gsv_system(out, "$BDGSV", ssat, SYS_BDS, 1);
+    return out;
 }
 
 
@@ -2476,7 +2493,12 @@ int outsolexs(unsigned char *buff, const sol_t *sol, const ssat_t *ssat,
     if (opt->posf == SOLF_NMEA)
         {
             p += outnmea_gsa(p, sol, ssat);
-            p += outnmea_gsv(p, sol, ssat);
+            const std::string gsv = outnmea_gsv(sol, ssat);
+            if (static_cast<std::size_t>(p - buff) + gsv.size() < MAXSOLMSG)
+                {
+                    std::memcpy(p, gsv.c_str(), gsv.size() + 1);
+                    p += gsv.size();
+                }
         }
     return p - buff;
 }

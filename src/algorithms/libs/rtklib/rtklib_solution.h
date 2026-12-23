@@ -33,6 +33,7 @@
 #define GNSS_SDR_RTKLIB_SOLUTION_H
 
 #include "rtklib.h"
+#include <string>
 
 /** \addtogroup PVT
  * \{ */
@@ -139,8 +140,7 @@ int outnmea_gga(unsigned char *buff, const sol_t *sol);
 int outnmea_gsa(unsigned char *buff, const sol_t *sol,
     const ssat_t *ssat);
 
-int outnmea_gsv(unsigned char *buff, const sol_t *sol,
-    const ssat_t *ssat);
+std::string outnmea_gsv(const sol_t *sol, const ssat_t *ssat);
 
 int outprcopts(unsigned char *buff, const prcopt_t *opt);
 

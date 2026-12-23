@@ -259,6 +259,9 @@ static void append_gsv_sentence(std::string &out, const char *sentence)
 static void outnmea_gsv_system(std::string &out, const char *sentence, const ssat_t *ssat,
     int target_sys, int fallback_signal_id)
 {
+    // The number of sentences is a single digit in GSV, so a signal
+    // reports at most nine sentences of four satellites.
+    const int MAX_GSV_SATS = 36;
     int sys;
     int n = 0;
     std::vector<int> sats(MAXSAT);
@@ -303,6 +306,17 @@ static void outnmea_gsv_system(std::string &out, const char *sentence, const ssa
                         }
                 }
 
+            if (nsat > MAX_GSV_SATS)
+                {
+                    // Keep the satellites used in the fix first, then
+                    // list the selection by satellite number again.
+                    const auto first = signal_sats.begin();
+                    std::stable_partition(first, first + nsat,
+                        [ssat](int sat) { return ssat[sat - 1].vs != 0; });
+                    nsat = MAX_GSV_SATS;
+                    std::sort(first, first + nsat);
+                }
+
             nmsg = nsat <= 0 ? 0 : (nsat - 1) / 4 + 1;
 
             for (int i = k = 0; i < nmsg; i++)
@@ -318,14 +332,16 @@ static void outnmea_gsv_system(std::string &out, const char *sentence, const ssa
                                     const int sat = signal_sats[k];
                                     const nmea_gsv_signal_t signal = nmea_gsv_signal(ssat + sat - 1,
                                         satsys(sat, nullptr), fallback_signal_id);
-                                    double az = ssat[sat - 1].azel[0] * R2D;
-                                    if (az < 0.0)
+                                    // Round before wrapping, so that 359.5 degrees
+                                    // and above are reported as 000, not as 360.
+                                    int az = static_cast<int>(std::lround(ssat[sat - 1].azel[0] * R2D)) % 360;
+                                    if (az < 0)
                                         {
-                                            az += 360.0;
+                                            az += 360;
                                         }
                                     const double el = ssat[sat - 1].azel[1] * R2D;
                                     const double snr = signal.snr * 0.25;
-                                    p += std::snprintf(p, MAXSOLBUF - (p - s), ",%02d,%02.0f,%03.0f,%02.0f",
+                                    p += std::snprintf(p, MAXSOLBUF - (p - s), ",%02d,%02.0f,%03d,%02.0f",
                                         nmea_gsv_prn(sat), el, az, snr);
                                 }
                             else

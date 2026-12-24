@@ -14,13 +14,16 @@
  * -----------------------------------------------------------------------------
  */
 
+#include "GNSS_MATH_CONSTANTS.h"
 #include "SBAS_L1.h"
 #include "rtklib_rtkcmn.h"
+#include "rtklib_sbas.h"
 #include "sbas_raw_message.h"
 #include "sbas_rtklib_corrections.h"
 #include <gtest/gtest.h>
 #include <cmath>
 #include <cstdint>
+#include <string>
 #include <vector>
 
 namespace sbas_rtklib_corrections_test
@@ -43,12 +46,38 @@ void set_unsigned_bits(std::vector<uint8_t>& frame, int32_t position, int32_t le
 }
 
 
+void set_signed_bits(std::vector<uint8_t>& frame, int32_t position, int32_t length, int32_t value)
+{
+    set_unsigned_bits(frame, position, length, static_cast<uint32_t>(value));  // two's complement
+}
+
+
 std::vector<uint8_t> make_message(uint32_t type)
 {
     std::vector<uint8_t> frame(SBAS_L1_MSG_LENGTH_BYTES, 0U);
     frame[0] = SBAS_L1_PREAMBLE_1;
     set_unsigned_bits(frame, 8, 6, type);
     return frame;
+}
+
+
+std::vector<uint8_t> frame_from_hex(const std::string& hex)
+{
+    std::vector<uint8_t> frame;
+    for (size_t i = 0; i + 1 < hex.size(); i += 2)
+        {
+            frame.push_back(static_cast<uint8_t>(std::stoul(hex.substr(i, 2), nullptr, 16)));
+        }
+    return frame;
+}
+
+
+void expect_gps_time(gtime_t time, int expected_week, double expected_tow)
+{
+    int week = 0;
+    const double tow = time2gpst(time, &week);
+    EXPECT_EQ(week, expected_week);
+    EXPECT_NEAR(tow, expected_tow, 1e-9);
 }
 }  // namespace sbas_rtklib_corrections_test
 
@@ -173,4 +202,149 @@ TEST(SbasRtklibCorrectionsTest, KeepsOneCorrectionStreamAndDefersFutureMessages)
     corrections.update(2400, 12.0, 12.0);
     EXPECT_EQ(corrections.satellite_corrections().iodp, 2);
     EXPECT_EQ(corrections.pending_messages(), 0U);
+}
+
+
+TEST(SbasRtklibCorrectionsTest, ResolvesTruncatedWeekNumbers)
+{
+    EXPECT_EQ(sbsfullweek(365, 2413, 1024), 2413);
+    EXPECT_EQ(sbsfullweek(109, 2413, 256), 2413);
+    EXPECT_EQ(sbsfullweek(128, 2431, 256), 2432);
+    EXPECT_EQ(sbsfullweek(126, 2431, 256), 2430);
+    EXPECT_EQ(sbsfullweek(0, 2047, 1024), 2048);
+    EXPECT_EQ(sbsfullweek(1023, 2048, 1024), 2047);
+}
+
+
+// MT12 broadcast by EGNOS PRN 121 in GPS week 2413, logged by a Septentrio
+// receiver (GEORawL1) at TOW 225151 s, the end of the message.
+TEST(SbasRtklibCorrectionsTest, DecodesEgnosNetworkTimeParameters)
+{
+    using namespace sbas_rtklib_corrections_test;
+    Sbas_Rtklib_Corrections corrections(121);
+
+    const auto frame = frame_from_hex("533000004000000064ddb44a241c499b7bf2da0000000000000000002e6aef80");
+    corrections.push(Sbas_Raw_Message(225150.0, 121, frame));
+    corrections.update(2413, 225150.0, 225150.0);
+
+    const auto& utc = corrections.network_time_parameters();
+    EXPECT_DOUBLE_EQ(utc.a1, 16 * TWO_N50);
+    EXPECT_DOUBLE_EQ(utc.a0, 25 * TWO_N30);
+    EXPECT_EQ(utc.tot, 225280);
+    EXPECT_EQ(utc.wnt, 2413);
+    EXPECT_EQ(utc.dt_ls, 18);
+    EXPECT_EQ(utc.wn_lsf, 137);  // week 1929 modulo 256: the leap second at the end of 2016
+    EXPECT_EQ(utc.dn, 7);
+    EXPECT_EQ(utc.dt_lsf, 18);
+    EXPECT_EQ(utc.utc_id, 3);  // UTC as operated by the BIPM
+    EXPECT_EQ(utc.tow, 225150);
+    EXPECT_EQ(utc.week, 2413);
+    expect_gps_time(utc.tof, 2413, 225150.0);
+}
+
+
+// MT17 broadcast by EGNOS PRN 136 in GPS week 2413, logged by a Septentrio
+// receiver (GEORawL1) at TOW 225259 s, the end of the message.
+TEST(SbasRtklibCorrectionsTest, DecodesEgnosGeoAlmanacs)
+{
+    using namespace sbas_rtklib_corrections_test;
+    Sbas_Rtklib_Corrections corrections(136);
+
+    const auto frame = frame_from_hex("534479117e39e9ec000011022fc6c2c28000000000000000000000cd094e2ac0");
+    corrections.push(Sbas_Raw_Message(225258.0, 136, frame));
+    corrections.update(2413, 225258.0, 225258.0);
+
+    const sbsalm_t* almanacs = corrections.geo_almanacs();
+    const auto& prn121 = almanacs[121 - MINPRNSBS];
+    EXPECT_EQ(prn121.prn, 121);
+    EXPECT_EQ(prn121.data_id, 0);
+    EXPECT_EQ(prn121.health, 0x11);  // EGNOS, ranging off
+    EXPECT_DOUBLE_EQ(prn121.pos[0], 16156 * 2600.0);
+    EXPECT_DOUBLE_EQ(prn121.pos[1], -1413 * 2600.0);
+    EXPECT_DOUBLE_EQ(prn121.pos[2], 0.0);
+    EXPECT_DOUBLE_EQ(prn121.vel[0], 0.0);
+    EXPECT_DOUBLE_EQ(prn121.vel[1], 0.0);
+    EXPECT_DOUBLE_EQ(prn121.vel[2], 0.0);
+    expect_gps_time(prn121.t0, 2413, 225280.0);  // time of day 52480 s
+    expect_gps_time(prn121.tof, 2413, 225258.0);
+    EXPECT_NEAR(std::atan2(prn121.pos[1], prn121.pos[0]) * R2D, -5.0, 0.1);
+
+    const auto& prn136 = almanacs[136 - MINPRNSBS];
+    EXPECT_EQ(prn136.prn, 136);
+    EXPECT_EQ(prn136.health, 0x11);
+    EXPECT_DOUBLE_EQ(prn136.pos[0], 16155 * 2600.0);
+    EXPECT_DOUBLE_EQ(prn136.pos[1], 1413 * 2600.0);
+    EXPECT_NEAR(std::atan2(prn136.pos[1], prn136.pos[0]) * R2D, 5.0, 0.1);
+
+    EXPECT_EQ(almanacs[123 - MINPRNSBS].prn, 0);
+}
+
+
+TEST(SbasRtklibCorrectionsTest, DecodesSignedFieldsWeekAndDayRollovers)
+{
+    using namespace sbas_rtklib_corrections_test;
+    Sbas_Rtklib_Corrections corrections(130);
+
+    auto utc_message = make_message(12);
+    set_signed_bits(utc_message, 14, 24, -3);    // A1SNT
+    set_signed_bits(utc_message, 38, 32, -100);  // A0SNT
+    set_unsigned_bits(utc_message, 70, 8, 74);   // t0t = 74 * 4096 s
+    set_unsigned_bits(utc_message, 78, 8, 128);  // WNt: week 2432 modulo 256
+    set_signed_bits(utc_message, 86, 8, 18);     // delta t_LS
+    set_unsigned_bits(utc_message, 94, 8, 130);  // WN_LSF
+    set_unsigned_bits(utc_message, 102, 8, 7);   // DN
+    set_signed_bits(utc_message, 110, 8, 19);    // delta t_LSF
+    set_unsigned_bits(utc_message, 118, 3, 5);   // UTC(NTSC)
+    set_unsigned_bits(utc_message, 121, 20, 302400);
+    set_unsigned_bits(utc_message, 141, 10, 383);  // week 2431 modulo 1024
+    corrections.push(Sbas_Raw_Message(302400.0, 130, utc_message));
+    corrections.update(2431, 302400.0, 302400.0);
+
+    const auto& utc = corrections.network_time_parameters();
+    EXPECT_DOUBLE_EQ(utc.a1, -3 * TWO_N50);
+    EXPECT_DOUBLE_EQ(utc.a0, -100 * TWO_N30);
+    EXPECT_EQ(utc.tot, 303104);
+    EXPECT_EQ(utc.wnt, 2432);
+    EXPECT_EQ(utc.dt_ls, 18);
+    EXPECT_EQ(utc.wn_lsf, 130);
+    EXPECT_EQ(utc.dt_lsf, 19);
+    EXPECT_EQ(utc.utc_id, 5);
+    EXPECT_EQ(utc.week, 2431);
+    EXPECT_EQ(utc.tow, 302400);
+
+    // Received at 100 s of day 2: the almanacs apply at 86336 s of day 1
+    auto almanac_message = make_message(17);
+    set_unsigned_bits(almanac_message, 16, 8, 143);   // BDSBAS GEO PRN 143
+    set_unsigned_bits(almanac_message, 24, 8, 0x50);  // BDSBAS, ranging on
+    set_signed_bits(almanac_message, 32, 15, -5000);
+    set_signed_bits(almanac_message, 47, 15, 15000);
+    set_signed_bits(almanac_message, 62, 9, -10);
+    set_signed_bits(almanac_message, 71, 3, -4);
+    set_signed_bits(almanac_message, 74, 3, 3);
+    set_signed_bits(almanac_message, 77, 4, -8);
+    set_unsigned_bits(almanac_message, 83, 8, 0);       // second almanac unused
+    set_unsigned_bits(almanac_message, 91, 8, 0xFF);    // ignored with PRN 0
+    set_unsigned_bits(almanac_message, 150, 8, 200);    // third almanac out of the SBAS PRN range
+    set_unsigned_bits(almanac_message, 215, 11, 1349);  // t0 = 86336 s
+    corrections.push(Sbas_Raw_Message(172900.0, 130, almanac_message));
+    corrections.update(2431, 172900.0, 172900.0);
+
+    const sbsalm_t* almanacs = corrections.geo_almanacs();
+    const auto& prn143 = almanacs[143 - MINPRNSBS];
+    EXPECT_EQ(prn143.prn, 143);
+    EXPECT_EQ(prn143.health, 0x50);
+    EXPECT_DOUBLE_EQ(prn143.pos[0], -5000 * 2600.0);
+    EXPECT_DOUBLE_EQ(prn143.pos[1], 15000 * 2600.0);
+    EXPECT_DOUBLE_EQ(prn143.pos[2], -10 * 26000.0);
+    EXPECT_DOUBLE_EQ(prn143.vel[0], -40.0);
+    EXPECT_DOUBLE_EQ(prn143.vel[1], 30.0);
+    EXPECT_DOUBLE_EQ(prn143.vel[2], -480.0);
+    expect_gps_time(prn143.t0, 2431, 86400.0 + 86336.0);
+
+    int decoded_almanacs = 0;
+    for (int index = 0; index < NSBSALM; ++index)
+        {
+            decoded_almanacs += almanacs[index].prn != 0 ? 1 : 0;
+        }
+    EXPECT_EQ(decoded_almanacs, 1);
 }

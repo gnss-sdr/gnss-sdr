@@ -251,6 +251,9 @@ const int MINPRNSBS = 120;                        //!<   min satellite PRN numbe
 const int MAXPRNSBS = 142;                        //!<   max satellite PRN number of SBAS
 const int NSATSBS = (MAXPRNSBS - MINPRNSBS + 1);  //!<   number of SBAS satellites
 
+const int MAXPRNSBSALM = 158;                        //!<   max PRN number of an SBAS GEO almanac (type 17)
+const int NSBSALM = (MAXPRNSBSALM - MINPRNSBS + 1);  //!<   number of SBAS GEO almanacs
+
 const int MAXSAT = (NSATGPS + NSATGLO + NSATGAL + NSATQZS + NSATBDS + NSATIRN + NSATSBS + NSATLEO);
 
 const int MAXSTA = 255;
@@ -698,6 +701,36 @@ typedef struct
 
 
 typedef struct
+{                /* SBAS network time/UTC offset parameters (type 12) */
+    gtime_t tof; /* reception time of the message (GPST) */
+    double a0;   /* SNT to UTC offset A0SNT (s) */
+    double a1;   /* SNT to UTC drift A1SNT (s/s) */
+    int tot;     /* reference time of week t0t (s) */
+    int wnt;     /* reference week WNt (full GPS week nearest to the reception time) */
+    int dt_ls;   /* leap seconds before the event (s) */
+    int wn_lsf;  /* week of the leap second event (8 bits, as broadcast) */
+    int dn;      /* day of the leap second event (1-7) */
+    int dt_lsf;  /* leap seconds after the event (s) */
+    int utc_id;  /* UTC standard identifier (7: UTC not provided) */
+    int tow;     /* GPS time of week at the start of the message (s) */
+    int week;    /* GPS week at the start of the message (full GPS week) */
+} sbsutc_t;
+
+
+typedef struct
+{                  /* SBAS GEO almanac (type 17) */
+    gtime_t t0;    /* time of applicability (GPST) */
+    gtime_t tof;   /* reception time of the message (GPST) */
+    int prn;       /* PRN number (0: no almanac) */
+    int data_id;   /* data ID */
+    int health;    /* health and status (bit 0: ranging off, 1: precision corrections off,
+                      2: status and basic corrections off, 4-7: service provider ID) */
+    double pos[3]; /* position at t0 (m) (ecef) */
+    double vel[3]; /* velocity (m/s) (ecef) */
+} sbsalm_t;
+
+
+typedef struct
 {                /* DGPS/GNSS correction type */
     gtime_t t0;  /* correction time */
     double prc;  /* pseudorange correction (PRC) (m) */
@@ -853,6 +886,8 @@ typedef struct
     pcv_t pcvrcv[NSYS];           /* receiver antenna pcv for the signals of each system (see ppp_system_index()) */
     sbssat_t sbssat;              /* SBAS satellite corrections */
     sbsion_t sbsion[MAXBAND + 1]; /* SBAS ionosphere corrections */
+    sbsutc_t sbsutc;              /* SBAS network time/UTC offset parameters */
+    sbsalm_t sbsalm[NSBSALM];     /* SBAS GEO almanacs (index: PRN-MINPRNSBS) */
     dgps_t dgps[MAXSAT];          /* DGPS corrections */
     ssr_t ssr[MAXSAT];            /* SSR corrections */
     lexeph_t lexeph[MAXSAT];      /* LEX ephemeris */

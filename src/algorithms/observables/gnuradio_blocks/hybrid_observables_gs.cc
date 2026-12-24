@@ -1557,11 +1557,13 @@ int hybrid_observables_gs::general_work(int noutput_items __attribute__((unused)
                         {
                             // Produce an empty observation
                             interpolated_gnss_synchro = Gnss_Synchro();
-                            if (d_conf.enable_monitor && has_fresh_trk_data(n, d_Rx_clock_buffer.front()))
+                            if ((d_conf.enable_monitor || d_conf.enable_coarse_time) && has_fresh_trk_data(n, d_Rx_clock_buffer.front()))
                                 {
                                     // Report the latest tracking data (e.g., C/N0, Doppler) for
                                     // channels lacking a valid time reference, such as Galileo E6
-                                    // when no I/NAV or F/NAV channel provides the time of week
+                                    // when no I/NAV or F/NAV channel provides the time of week.
+                                    // The PVT block can also compute a position fix from the
+                                    // code epochs of channels whose time of week is not decoded yet
                                     interpolated_gnss_synchro = d_last_trk_data[n];
                                     n_trk_only++;
                                 }

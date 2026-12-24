@@ -14,10 +14,14 @@
  * -----------------------------------------------------------------------------
  */
 
+#include "agnss_ref_location.h"
+#include "agnss_ref_time.h"
 #include "channel_status_msg_receiver.h"
+#include "coarse_time_reference.h"
 #include "geofunctions.h"
 #include "gnss_frequencies.h"
 #include "gnss_sdr_sample_counter.h"
+#include "gnss_synchro.h"
 #include "hybrid_observables_gs.h"
 #include "in_memory_configuration.h"
 #include "monitor_pvt.h"
@@ -36,6 +40,7 @@
 #include <array>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <memory>
 #include <thread>
 #include <utility>
@@ -556,6 +561,321 @@ TEST_F(SatelliteVisibilityTest, CommandReferenceOverridesConfiguredAssistance)
     visibility.SetCommandReference(utc, {0.0F, 0.0F, 0.0F}, fix, 100.0);
     EXPECT_TRUE(visibility.Tick(pvt, fix, 100.0));
     EXPECT_TRUE(visibility.IsVisible(satellite) || visibility.IsExcluded(satellite));
+}
+
+
+namespace
+{
+Agnss_Ref_Location ServerLocation(double lat, double lon)
+{
+    Agnss_Ref_Location location;
+    location.lat = lat;
+    location.lon = lon;
+    location.valid = true;
+    return location;
+}
+
+
+Agnss_Ref_Time ServerTime(int week, double tow)
+{
+    Agnss_Ref_Time time;
+    time.week = week;
+    time.tow = tow;
+    time.valid = true;
+    return time;
+}
+}  // namespace
+
+
+TEST_F(SatelliteVisibilityTest, ServerReferenceEnablesPreFixDopplerAnchoredToSampleTime)
+{
+    configuration->set_property("GNSS-SDR.doppler_prediction_before_fix", "true");
+    configuration->set_property("GNSS-SDR.clock_frequency_max_error_ppm", "1.0");
+    configuration->set_property("GNSS-SDR.receiver_max_velocity_m_s", "0");
+    SetGpsAlmanac(100000);
+    pvt->gps_alm.at(1).M_0 = -0.5;
+    const Gnss_Satellite satellite("GPS", 1);
+
+    // Reference: a live fix at the epoch the server time reaches 10 s later
+    Monitor_Pvt later_fix = fix;
+    later_fix.RX_time = fix.RX_time + 10.0;
+    SatelliteVisibility with_fix(configuration);
+    with_fix.Tick(pvt, later_fix, 0.0);
+    double fix_doppler = 0.0;
+    ASSERT_TRUE(with_fix.PredictedDopplerHz(pvt, later_fix, 0.0, satellite, "1C", fix_doppler));
+
+    Monitor_Pvt no_fix = fix;
+    no_fix.RX_time = -1.0;
+    SatelliteVisibility visibility(configuration);
+    double doppler = 123.0;
+    EXPECT_FALSE(visibility.Tick(pvt, no_fix, 50.0));
+    EXPECT_FALSE(visibility.PredictedDopplerHz(pvt, no_fix, 50.0, satellite, "1C", doppler));
+    visibility.SetAgnssReference(ServerLocation(0.0, 0.0), 0.0, ServerTime(static_cast<int>(fix.week), fix.RX_time), 50.0);
+    visibility.Tick(pvt, no_fix, 50.0);
+    ASSERT_TRUE(visibility.PredictedDopplerHz(pvt, no_fix, 60.0, satellite, "1C", doppler));
+    EXPECT_NEAR(fix_doppler, doppler, 1e-6);
+    EXPECT_DOUBLE_EQ(1.0e-6 * FREQ1, visibility.PredictedDopplerUncertaintyHz(no_fix, "1C"));
+}
+
+
+TEST_F(SatelliteVisibilityTest, ServerTimeCompletesConfiguredLocation)
+{
+    // What a server returns for the default cell: a reference time and no location
+    configuration->set_property("GNSS-SDR.AGNSS_ref_location", "0,0");
+    configuration->set_property("GNSS-SDR.doppler_prediction_before_fix", "true");
+    configuration->set_property("GNSS-SDR.clock_frequency_max_error_ppm", "1.0");
+    configuration->set_property("GNSS-SDR.receiver_max_velocity_m_s", "0");
+    SetGpsAlmanac(100000);
+    pvt->gps_alm.at(1).M_0 = -0.5;
+    const Gnss_Satellite satellite("GPS", 1);
+
+    SatelliteVisibility with_fix(configuration);
+    with_fix.Tick(pvt, fix, 0.0);
+    double fix_doppler = 0.0;
+    ASSERT_TRUE(with_fix.PredictedDopplerHz(pvt, fix, 0.0, satellite, "1C", fix_doppler));
+
+    Monitor_Pvt no_fix = fix;
+    no_fix.RX_time = -1.0;
+    SatelliteVisibility visibility(configuration);
+    visibility.SetAgnssReference(Agnss_Ref_Location(), 0.0, ServerTime(static_cast<int>(fix.week), fix.RX_time - 3.0), 7.0);
+    visibility.Tick(pvt, no_fix, 7.0);
+    double doppler = 0.0;
+    ASSERT_TRUE(visibility.PredictedDopplerHz(pvt, no_fix, 10.0, satellite, "1C", doppler));
+    EXPECT_NEAR(fix_doppler, doppler, 1e-6);
+}
+
+
+TEST_F(SatelliteVisibilityTest, ConfiguredReferenceTakesPrecedenceOverServer)
+{
+    configuration->set_property("GNSS-SDR.AGNSS_ref_location", "0,0");
+    configuration->set_property("GNSS-SDR.AGNSS_ref_location_uncertainty_m", "0");
+    const auto utc = gpst2utc(gpst2time(fix.week, fix.RX_time));
+    char utc_str[32];
+    double epoch[6];
+    time2epoch(utc, epoch);
+    std::snprintf(utc_str, sizeof(utc_str), "%02d/%02d/%04d %02d:%02d:%02d", static_cast<int>(epoch[2]), static_cast<int>(epoch[1]),
+        static_cast<int>(epoch[0]), static_cast<int>(epoch[3]), static_cast<int>(epoch[4]), static_cast<int>(epoch[5]));
+    configuration->set_property("GNSS-SDR.AGNSS_ref_utc_time", utc_str);
+    configuration->set_property("GNSS-SDR.doppler_prediction_before_fix", "true");
+    configuration->set_property("GNSS-SDR.clock_frequency_max_error_ppm", "1.0");
+    configuration->set_property("GNSS-SDR.receiver_max_velocity_m_s", "0");
+    SetGpsAlmanac(100000);
+    pvt->gps_alm.at(1).M_0 = -0.5;
+    const Gnss_Satellite satellite("GPS", 1);
+    Monitor_Pvt no_fix = fix;
+    no_fix.RX_time = -1.0;
+
+    SatelliteVisibility configured(configuration);
+    configured.Tick(pvt, no_fix, 5.0);
+    double configured_doppler = 0.0;
+    ASSERT_TRUE(configured.PredictedDopplerHz(pvt, no_fix, 5.0, satellite, "1C", configured_doppler));
+
+    SatelliteVisibility visibility(configuration);
+    visibility.SetAgnssReference(ServerLocation(40.0, -3.0), 30000.0, ServerTime(static_cast<int>(fix.week), fix.RX_time + 3600.0), 5.0);
+    visibility.Tick(pvt, no_fix, 5.0);
+    double doppler = 0.0;
+    ASSERT_TRUE(visibility.PredictedDopplerHz(pvt, no_fix, 5.0, satellite, "1C", doppler));
+    EXPECT_DOUBLE_EQ(configured_doppler, doppler);
+    EXPECT_DOUBLE_EQ(configured.PredictedDopplerUncertaintyHz(no_fix, "1C"), visibility.PredictedDopplerUncertaintyHz(no_fix, "1C"));
+}
+
+
+TEST_F(SatelliteVisibilityTest, ServerPositionExcludesNoSatelliteBeforeTheFix)
+{
+    configuration->set_property("GNSS-SDR.search_elevation_mask", "89");
+    SetGpsAlmanac(100000);
+    const Gnss_Satellite satellite("GPS", 1);
+    Monitor_Pvt no_fix = fix;
+    no_fix.RX_time = -1.0;
+    const auto server_time = ServerTime(static_cast<int>(fix.week), fix.RX_time);
+
+    // A server position, that of the configured cell, does not exclude it
+    SatelliteVisibility visibility(configuration);
+    visibility.SetAgnssReference(ServerLocation(0.0, 0.0), 1000.0, server_time, 0.0);
+    visibility.Tick(pvt, no_fix, 0.0);
+    EXPECT_FALSE(visibility.IsSearchExcluded(satellite));
+    EXPECT_FALSE(visibility.IsSearchVisible(satellite));
+    // A fix does
+    visibility.Tick(pvt, fix, 1.0);
+    EXPECT_TRUE(visibility.IsSearchExcluded(satellite));
+
+    // The same configured position does, below the 89 degree mask
+    configuration->set_property("GNSS-SDR.AGNSS_ref_location", "0,0");
+    SatelliteVisibility configured(configuration);
+    configured.SetAgnssReference(Agnss_Ref_Location(), 0.0, server_time, 0.0);
+    configured.Tick(pvt, no_fix, 0.0);
+    EXPECT_TRUE(configured.IsSearchExcluded(satellite));
+}
+
+
+TEST_F(SatelliteVisibilityTest, CoarseTimeReferenceTellsWhereItsTimeComesFrom)
+{
+    SatelliteVisibility nothing(configuration);
+    EXPECT_FALSE(nothing.CoarseTimeReference().valid);
+
+    // A server position and time, the time tied to the sample time
+    SatelliteVisibility server(configuration);
+    server.SetAgnssReference(ServerLocation(40.0, -3.0), 30000.0, ServerTime(static_cast<int>(fix.week), fix.RX_time), 7.0);
+    const Coarse_Time_Reference from_server = server.CoarseTimeReference();
+    EXPECT_TRUE(from_server.valid);
+    EXPECT_DOUBLE_EQ(from_server.lat_deg, 40.0);
+    EXPECT_DOUBLE_EQ(from_server.lon_deg, -3.0);
+    EXPECT_DOUBLE_EQ(from_server.position_uncertainty_m, 30000.0);
+    EXPECT_EQ(from_server.gps_week, static_cast<int32_t>(fix.week));
+    EXPECT_NEAR(from_server.gps_tow_s, fix.RX_time, 1.0e-6);
+    EXPECT_DOUBLE_EQ(from_server.receiver_time_s, 7.0);
+    EXPECT_EQ(from_server.time_source, Coarse_Time_Reference::Time_Source::Server);
+
+    // A configured position alone: the time is that of the host computer
+    configuration->set_property("GNSS-SDR.AGNSS_ref_location", "41,2");
+    SatelliteVisibility host(configuration);
+    const Coarse_Time_Reference from_host = host.CoarseTimeReference();
+    EXPECT_TRUE(from_host.valid);
+    EXPECT_DOUBLE_EQ(from_host.lat_deg, 41.0);
+    EXPECT_DOUBLE_EQ(from_host.lon_deg, 2.0);
+    EXPECT_DOUBLE_EQ(from_host.receiver_time_s, 0.0);
+    EXPECT_EQ(from_host.time_source, Coarse_Time_Reference::Time_Source::System_Clock);
+
+    // A configured time is not replaced by that of the server
+    const auto utc = gpst2utc(gpst2time(fix.week, fix.RX_time));
+    char utc_str[32];
+    double epoch[6];
+    time2epoch(utc, epoch);
+    std::snprintf(utc_str, sizeof(utc_str), "%02d/%02d/%04d %02d:%02d:%02d", static_cast<int>(epoch[2]), static_cast<int>(epoch[1]),
+        static_cast<int>(epoch[0]), static_cast<int>(epoch[3]), static_cast<int>(epoch[4]), static_cast<int>(epoch[5]));
+    configuration->set_property("GNSS-SDR.AGNSS_ref_utc_time", utc_str);
+    SatelliteVisibility configured(configuration);
+    configured.SetAgnssReference(ServerLocation(40.0, -3.0), 30000.0, ServerTime(static_cast<int>(fix.week), fix.RX_time + 3600.0), 5.0);
+    const Coarse_Time_Reference from_configuration = configured.CoarseTimeReference();
+    EXPECT_TRUE(from_configuration.valid);
+    EXPECT_DOUBLE_EQ(from_configuration.lat_deg, 41.0);
+    EXPECT_EQ(from_configuration.gps_week, static_cast<int32_t>(fix.week));
+    EXPECT_NEAR(from_configuration.gps_tow_s, fix.RX_time, 1.0);
+    EXPECT_DOUBLE_EQ(from_configuration.receiver_time_s, 0.0);
+    EXPECT_EQ(from_configuration.time_source, Coarse_Time_Reference::Time_Source::Configuration);
+}
+
+
+TEST_F(SatelliteVisibilityTest, ReferencePositionUncertaintyWidensPreFixDopplerBound)
+{
+    configuration->set_property("GNSS-SDR.clock_frequency_max_error_ppm", "0.5");
+    configuration->set_property("GNSS-SDR.receiver_max_velocity_m_s", "0");
+    Monitor_Pvt no_fix = fix;
+    no_fix.RX_time = -1.0;
+    const double clock_hz = 0.5e-6 * FREQ1;
+    const double hz_per_m = 4000.0 / 19.1e6 / SPEED_OF_LIGHT_M_S * FREQ1;
+
+    SatelliteVisibility visibility(configuration);
+    EXPECT_DOUBLE_EQ(clock_hz, visibility.PredictedDopplerUncertaintyHz(no_fix, "1C"));
+    visibility.SetAgnssReference(ServerLocation(40.0, -3.0), 10000.0, Agnss_Ref_Time(), 0.0);
+    EXPECT_NEAR(clock_hz + 10000.0 * hz_per_m, visibility.PredictedDopplerUncertaintyHz(no_fix, "1C"), 1e-9);
+    EXPECT_NEAR(1.1, 1000.0 * hz_per_m, 0.01);  // about 1.1 Hz per km in L1
+    // A live fix needs no bound
+    EXPECT_DOUBLE_EQ(0.0, visibility.PredictedDopplerUncertaintyHz(fix, "1C"));
+
+    // A position whose uncertainty is unknown is not taken
+    SatelliteVisibility unknown(configuration);
+    unknown.SetAgnssReference(ServerLocation(40.0, -3.0), agnss_uncertainty_code_to_m(200.0), Agnss_Ref_Time(), 0.0);
+    EXPECT_DOUBLE_EQ(clock_hz, unknown.PredictedDopplerUncertaintyHz(no_fix, "1C"));
+
+    configuration->set_property("GNSS-SDR.AGNSS_ref_location", "40,-3");
+    configuration->set_property("GNSS-SDR.AGNSS_ref_location_uncertainty_m", "2000");
+    SatelliteVisibility configured(configuration);
+    EXPECT_NEAR(clock_hz + 2000.0 * hz_per_m, configured.PredictedDopplerUncertaintyHz(no_fix, "1C"), 1e-9);
+}
+
+
+namespace
+{
+std::shared_ptr<Gnss_Synchro> Tracked(char system, uint32_t prn, const char* signal, double doppler_hz, bool synchronized)
+{
+    auto synchro = std::make_shared<Gnss_Synchro>();
+    synchro->System = system;
+    synchro->Signal[0] = signal[0];
+    synchro->Signal[1] = signal[1];
+    synchro->PRN = prn;
+    synchro->Carrier_Doppler_hz = doppler_hz;
+    synchro->Flag_valid_symbol_output = true;
+    synchro->Flag_valid_word = synchronized;
+    return synchro;
+}
+}  // namespace
+
+
+TEST_F(SatelliteVisibilityTest, LearnsTheOscillatorOffsetBeforeTheFix)
+{
+    configuration->set_property("GNSS-SDR.doppler_prediction_before_fix", "true");
+    configuration->set_property("GNSS-SDR.clock_frequency_max_error_ppm", "5.0");
+    configuration->set_property("GNSS-SDR.receiver_max_velocity_m_s", "0");
+    SetConstellationData(100000);
+    Monitor_Pvt no_fix = fix;
+    no_fix.RX_time = -1.0;
+    const auto server_time = ServerTime(static_cast<int>(fix.week), fix.RX_time);
+    const Gnss_Satellite g1("GPS", 1);
+    const Gnss_Satellite g2("GPS", 2);
+    const Gnss_Satellite e1("Galileo", 1);
+
+    // Geometric Doppler: no offset known yet
+    SatelliteVisibility unaware(configuration);
+    unaware.SetAgnssReference(ServerLocation(0.0, 0.0), 0.0, server_time, 0.0);
+    unaware.Tick(pvt, no_fix, 0.0);
+    double g1_hz = 0.0;
+    double g2_hz = 0.0;
+    double e1_hz = 0.0;
+    ASSERT_TRUE(unaware.PredictedDopplerHz(pvt, no_fix, 10.0, g1, "1C", g1_hz));
+    ASSERT_TRUE(unaware.PredictedDopplerHz(pvt, no_fix, 10.0, g2, "1C", g2_hz));
+    ASSERT_TRUE(unaware.PredictedDopplerHz(pvt, no_fix, 10.0, e1, "1B", e1_hz));
+    EXPECT_DOUBLE_EQ(5.0e-6 * FREQ1, unaware.PredictedDopplerUncertaintyHz(no_fix, "1C"));
+
+    // An oscillator 3 ppm off: tracked satellites are 3 ppm below their geometric Doppler
+    const double offset_hz = 3.0e-6 * FREQ1;
+    double doppler = 0.0;
+    SatelliteVisibility one(configuration);
+    one.SetAgnssReference(ServerLocation(0.0, 0.0), 0.0, server_time, 0.0);
+    one.Tick(pvt, no_fix, 0.0);
+    // One synchronized satellite, and a channel without synchronization (maybe a false lock)
+    one.LearnClockOffset(pvt, no_fix, {{0, Tracked('G', 1, "1C", g1_hz - offset_hz, true)}, {2, Tracked('G', 2, "1C", g2_hz + 4000.0, false)}}, 10.0);
+    ASSERT_TRUE(one.PredictedDopplerHz(pvt, no_fix, 10.0, g2, "1C", doppler));
+    EXPECT_NEAR(g2_hz, doppler, 1e-6);
+    EXPECT_DOUBLE_EQ(5.0e-6 * FREQ1, one.PredictedDopplerUncertaintyHz(no_fix, "1C"));
+
+    // Two that agree, in two systems
+    SatelliteVisibility two(configuration);
+    two.SetAgnssReference(ServerLocation(0.0, 0.0), 0.0, server_time, 0.0);
+    two.Tick(pvt, no_fix, 0.0);
+    two.LearnClockOffset(pvt, no_fix, {{0, Tracked('G', 1, "1C", g1_hz - offset_hz, true)}, {1, Tracked('E', 1, "1B", e1_hz - offset_hz, true)}, {2, Tracked('G', 2, "1C", g2_hz + 4000.0, false)}}, 10.0);
+    ASSERT_TRUE(two.PredictedDopplerHz(pvt, no_fix, 10.0, g2, "1C", doppler));
+    EXPECT_NEAR(g2_hz - offset_hz, doppler, 1e-6);
+    EXPECT_NEAR(0.1e-6 * FREQ1, two.PredictedDopplerUncertaintyHz(no_fix, "1C"), 1e-6);
+    // Not again within the same second
+    two.LearnClockOffset(pvt, no_fix, {{0, Tracked('G', 1, "1C", g1_hz, true)}, {1, Tracked('E', 1, "1B", e1_hz, true)}}, 10.5);
+    ASSERT_TRUE(two.PredictedDopplerHz(pvt, no_fix, 10.0, g2, "1C", doppler));
+    EXPECT_NEAR(g2_hz - offset_hz, doppler, 1e-6);
+
+    // Two that disagree teach nothing
+    SatelliteVisibility disagree(configuration);
+    disagree.SetAgnssReference(ServerLocation(0.0, 0.0), 0.0, server_time, 0.0);
+    disagree.Tick(pvt, no_fix, 0.0);
+    disagree.LearnClockOffset(pvt, no_fix, {{0, Tracked('G', 1, "1C", g1_hz - offset_hz, true)}, {1, Tracked('E', 1, "1B", e1_hz + offset_hz, true)}}, 10.0);
+    ASSERT_TRUE(disagree.PredictedDopplerHz(pvt, no_fix, 10.0, g2, "1C", doppler));
+    EXPECT_NEAR(g2_hz, doppler, 1e-6);
+
+    // With a fix, the PVT clock drift is used instead
+    two.Tick(pvt, fix, 20.0);
+    two.LearnClockOffset(pvt, fix, {{0, Tracked('G', 1, "1C", g1_hz, true)}, {1, Tracked('E', 1, "1B", e1_hz, true)}}, 20.0);
+    EXPECT_DOUBLE_EQ(0.0, two.PredictedDopplerUncertaintyHz(fix, "1C"));
+}
+
+
+TEST(AgnssRefLocationTest, UncertaintyCodeToMeters)
+{
+    // 3GPP TS 23.032 clause 6.2: r = C((1 + x)^K - 1), C = 10 m, x = 0.1
+    EXPECT_DOUBLE_EQ(0.0, agnss_uncertainty_code_to_m(0.0));
+    EXPECT_NEAR(1.0, agnss_uncertainty_code_to_m(1.0), 1e-12);
+    EXPECT_NEAR(57.275, agnss_uncertainty_code_to_m(20.0), 1e-3);
+    EXPECT_NEAR(1.8e6, agnss_uncertainty_code_to_m(127.0), 0.1e6);
+    EXPECT_TRUE(std::isinf(agnss_uncertainty_code_to_m(128.0)));
+    EXPECT_TRUE(std::isinf(agnss_uncertainty_code_to_m(-1.0)));
 }
 
 

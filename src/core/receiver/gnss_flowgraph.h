@@ -59,6 +59,8 @@
  * \{ */
 
 
+class Agnss_Ref_Location;
+class Agnss_Ref_Time;
 class ChannelInterface;
 class ConfigurationInterface;
 class GNSSBlockInterface;
@@ -180,6 +182,23 @@ public:
      * refreshes visibility. Called by the control thread.
      */
     void UpdateVisibilityReference(time_t utc_time, const std::array<float, 3>& LLH);
+
+    /*!
+     * \brief Gives the reference position and time of an assistance server to
+     * the visibility-aware search, the time anchored to the current sample
+     * time minus \a answer_age_s, the time elapsed since the server answered,
+     * and refreshes visibility. See SatelliteVisibility::SetAgnssReference().
+     * Called by the control thread.
+     */
+    void SetAgnssVisibilityReference(const Agnss_Ref_Location& location, double position_uncertainty_m,
+        const Agnss_Ref_Time& time, double answer_age_s);
+
+    /*!
+     * \brief With GNSS-SDR.coarse_time_navigation, sends the AGNSS reference
+     * position and time in use to the PVT block. Needs the flowgraph running.
+     * Called by the control thread once the assistance has been requested.
+     */
+    void SendCoarseTimeReference();
 
     /*!
      * \brief Whether GNSS-SDR.enable_visibility_aware_search is on, so callers can
@@ -358,6 +377,8 @@ private:
     // GNSS-SDR.acquisition_max_retry_rate_hz sets the limit (0 disables it).
     double acquisition_retry_min_interval_s_;
     std::unordered_map<std::string, double> last_acquisition_attempt_rx_time_s_;
+
+    std::vector<bool> channel_prefix_narrowed_;  // last acquisition of the channel used a window narrowed before the fix
     bool InAcquisitionCooldown(const Gnss_Signal& gs, double receiver_time_s) const;
     void MarkAcquisitionAttempt(const Gnss_Signal& gs, double receiver_time_s);
 
@@ -405,6 +426,14 @@ private:
     bool enable_e6_has_rx_;
     bool enable_secondary_signal_status_gating_;
     bool deterministic_;
+    bool coarse_time_navigation_;
+
+    // Doppler windows predicted before the first fix may be wrong: after
+    // GNSS-SDR.doppler_prediction_max_failures failed acquisitions of a
+    // PRN/signal in one (0: never), it is searched over the full grid until
+    // one of its acquisitions succeeds. Failures by PRN/signal.
+    uint32_t doppler_prediction_max_failures_;
+    std::unordered_map<std::string, uint32_t> prefix_narrowing_failures_;
 };
 
 

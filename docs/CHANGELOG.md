@@ -139,6 +139,40 @@ All notable changes to GNSS-SDR will be documented in this file.
 - Fixed the BeiDou B1C telemetry decoder when the data component is tracked
   (`Tracking_1D.track_pilot=false`). It never synchronized to the B-CNAV1
   frames, so those channels delivered no navigation data.
+- The reference position and time received from a SUPL 2.0 server now reach the
+  visibility-aware acquisition search
+  (`GNSS-SDR.enable_visibility_aware_search=true`) and its Doppler prediction
+  before the first fix (`GNSS-SDR.doppler_prediction_before_fix=true`). Before,
+  only `GNSS-SDR.AGNSS_ref_location` and `GNSS-SDR.AGNSS_ref_utc_time` were
+  used, and the wall clock stood in for the latter. In this search, configured
+  values take precedence, and the server ones fill what is not configured. The
+  server time is anchored to the sample time at which it was requested. A server
+  position is that of the configured cell (`GNSS-SDR.SUPL_MCC`,
+  `GNSS-SDR.SUPL_MNC`, `GNSS-SDR.SUPL_LAC`, `GNSS-SDR.SUPL_CI`): before the
+  first fix, it orders the search, but it does not exclude satellites below the
+  elevation mask. Those of the XML files of an earlier session are not used.
+- The Doppler uncertainty of the prediction before the first fix now includes
+  the uncertainty of the reference position: about 1.1 Hz per km in L1. The
+  server gives it with its reference position. For a configured position it is
+  set with the new `GNSS-SDR.AGNSS_ref_location_uncertainty_m` parameter
+  (default: `0`).
+- A satellite whose acquisition fails with a Doppler window narrowed by a
+  prediction before the first fix is no longer searched in that window forever.
+  After `GNSS-SDR.doppler_prediction_max_failures` such failures (default: `2`;
+  `0` disables it), it is searched over the full Doppler grid until it is
+  acquired. Retries made by the channel itself
+  (`Acquisition_XX.repeat_satellite=true`) are not counted and keep their
+  window.
+- Before the first fix, the receiver now learns the offset of its oscillator
+  from the satellites it already tracks. Once two of them, with their navigation
+  message synchronized, agree on it, it replaces
+  `GNSS-SDR.clock_frequency_offset_ppm` in the predicted Doppler, and their
+  spread plus 0.1 ppm replaces `GNSS-SDR.clock_frequency_max_error_ppm` in its
+  uncertainty. A receiver with a poor oscillator can declare a generous bound:
+  its Doppler window shrinks to a few bins as soon as two satellites are
+  tracked. This makes automatic the oscillator calibration proposed in C.
+  Fernández-Prades, J. Arribas and P. Closas, "Turning a Television into a GNSS
+  Receiver," ION GNSS+ 2013.
 
 ### Improvements in Efficiency:
 

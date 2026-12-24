@@ -41,47 +41,59 @@
 
 class ConfigurationInterface;
 
-// Configures the CLK104 board to generate the sampling clock for
-// RFSoC ADC Tile 225 on the ZCU208 evaluation board.
-//
-// The signal source automatically computes and programs the LMK04828 and
-// LMX2594 PLL divider registers based on the selected sampling frequency
-// (SignalSource.sampling_frequency_hz) and reference clock frequency
-// (SignalSource.reference_clock_frequency_hz).
-// After programming, the signal source verifies the register values
-// using readback masks and checks that the LMK04828 and LMX2594 PLLs are locked.
-//
-// The sampling rate of RFSoC ADC Tile 225 must be configured separately
-// and must match SignalSource.sampling_frequency_hz.
-//
-// Configuration parameters:
-//
-// SignalSource.sampling_frequency_hz: ADC Tile 225 clock frequency in Hz (default: 4480000000).
-// SignalSource.reference_clock_frequency_hz: reference clock frequency in Hz (default: 10230000).
-// SignalSource.reference_clock_input: reference clock input (default: 0).
-//     0: CLKin0 (external reference clock).
-//     1: CLKin1 (onboard 10 MHz TCXO).
-//     2: CLKin2 (alternative reference input).
-// SignalSource.enable_dynamic_bit_selection: enable dynamic bit selection (default: true).
-// SignalSource.rx1_enable: enable frequency band 1 monitoring and dynamic bit selection (default: true).
-// SignalSource.rx2_enable: enable frequency band 2 monitoring and dynamic bit selection (default: true).
-// SignalSource.dump: enable FPGA buffer monitor data logging (default: false).
-// SignalSource.dump_filename: buffer monitor output file (default: FPGA_buffer_monitor_dump.dat).
-// SignalSource.rf_shutdown: power down the CLK104 clocks when exiting GNSS-SDR (default: true).
-// SignalSource.i2c: CLK104 I2C adapter device path (default: automatic detection).
-// SignalSource.clk104_gpio_device: AXI GPIO controller used to select the CLK104
-//     readback multiplexer (U12) input (default: a0090000.gpio).
-//
-// ADC channel mapping for Tile 225:
-//     ADC0 corresponds to RX1.
-//     ADC1 corresponds to RX2.
-//
-// At least one RX channel must be enabled.
-//
-// Set GNSS-SDR.internal_fs_sps in the configuration file to match the sample
-// rate at the inputs of the acquisition and tracking multicorrelator IP cores.
-// If the RFDC output rate is higher, add and configure downsampling in the
-// programmable logic (PL) before the samples reach these cores.
+/*!
+ * \brief ZCU208_Signal_Source_FPGA implementation for GNSS-SDR receivers
+ * with acquisition and tracking offloaded to the FPGA on the ZCU208
+ * evaluation board.
+ *
+ * The signal source configures the CLK104 board to generate the sampling
+ * clock for RFSoC ADC Tile 225. It automatically computes and programs
+ * the LMK04828 and LMX2594 PLL divider registers based on the selected
+ * sampling frequency (SignalSource.sampling_frequency_hz) and reference
+ * clock frequency (SignalSource.reference_clock_frequency_hz).
+ *
+ * After programming, it verifies the register values using readback masks
+ * and checks that both PLLs are locked.
+ *
+ * \par Digital downconverter (DDC) output mapping for ADC Tile 225
+ * - ADC0 DDC output corresponds to RX1 (GNSS frequency band 1).
+ * - ADC1 DDC output corresponds to RX2 (GNSS frequency band 2).
+ *
+ * ADC Tile 225 may be configured in Multi x2 mode, in which only
+ * ADC0 samples the incoming RF signal. The samples are routed to both
+ * DDCs, which independently perform frequency shifting and decimation
+ * for their respective GNSS frequency bands.
+ *
+ * At least one RX channel must be enabled.
+ *
+ * \par Configuration parameters
+ * - SignalSource.sampling_frequency_hz: ADC Tile 225 clock frequency in Hz (default: 4480000000).
+ * - SignalSource.reference_clock_frequency_hz: reference clock frequency in Hz (default: 10230000).
+ * - SignalSource.reference_clock_input: reference clock input (default: 0).
+ *   - 0: CLKin0 (external reference clock).
+ *   - 1: CLKin1 (onboard 10 MHz TCXO).
+ *   - 2: CLKin2 (alternative reference input).
+ * - SignalSource.enable_dynamic_bit_selection: enable dynamic bit selection (default: true).
+ * - SignalSource.rx1_enable: enable frequency band 1 monitoring and dynamic bit selection (default: true).
+ * - SignalSource.rx2_enable: enable frequency band 2 monitoring and dynamic bit selection (default: true).
+ * - SignalSource.dump: enable FPGA buffer monitor data logging (default: false).
+ * - SignalSource.dump_filename: buffer monitor output file (default: FPGA_buffer_monitor_dump.dat).
+ * - SignalSource.rf_shutdown: power down the CLK104 clocks when exiting GNSS-SDR (default: true).
+ * - SignalSource.i2c: CLK104 I2C adapter device path (default: automatic detection).
+ * - SignalSource.clk104_gpio_device: AXI GPIO controller used to select the CLK104
+ *   readback multiplexer (U12) input (default: a0090000.gpio).
+ *
+ * \par Clock and sample rate requirements
+ * - The sampling rate of RFSoC ADC Tile 225 must be configured separately
+ *   and must match SignalSource.sampling_frequency_hz.
+ * - The frequency supplied to the selected reference clock input must
+ *   match SignalSource.reference_clock_frequency_hz.
+ * - The sample rate at the inputs of the acquisition and tracking
+ *   multicorrelator IP cores must match GNSS-SDR.internal_fs_sps.
+ *   If the DDC output rates are higher, additional downsampling must be
+ *   implemented and configured in the programmable logic (PL) before
+ *   the samples reach these cores.
+ */
 class ZCU208SignalSourceFPGA : public SignalSourceBase
 {
 public:

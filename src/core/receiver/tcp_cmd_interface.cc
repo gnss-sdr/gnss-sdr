@@ -22,6 +22,7 @@
 #include <cmath>      // for isnan
 #include <exception>  // for exception
 #include <iomanip>    // for setprecision
+#include <ios>        // for fixed
 #include <sstream>    // for stringstream
 #include <utility>    // for move
 
@@ -156,7 +157,7 @@ std::string TcpCmdInterface::status(const std::vector<std::string> &commandLine 
             str_stream << "- Receiver Position WGS84 [Lat, Long, H]: "
                        << latitude_deg << ", "
                        << longitude_deg << ", ";
-            str_stream << std::setprecision(3);
+            str_stream << std::fixed << std::setprecision(3);
             str_stream << height_m << '\n';
             str_stream << std::setprecision(1);
             str_stream << "- Receiver Speed over Ground [km/h]: " << ground_speed_kmh << '\n';

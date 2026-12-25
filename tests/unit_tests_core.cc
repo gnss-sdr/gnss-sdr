@@ -37,6 +37,7 @@
 #include "unit-tests/control-plane/protobuf_test.cc"
 #include "unit-tests/control-plane/satellite_visibility_test.cc"
 #include "unit-tests/control-plane/string_converter_test.cc"
+#include "unit-tests/control-plane/tcp_cmd_interface_test.cc"
 #include "unit-tests/signal-processing-blocks/adapter/adapter_test.cc"
 #include "unit-tests/signal-processing-blocks/adapter/pass_through_test.cc"
 #include "unit-tests/signal-processing-blocks/libs/beidou_b1c_signal_replica_test.cc"

@@ -530,6 +530,9 @@ All notable changes to GNSS-SDR will be documented in this file.
 - Added the `PVT.nmea_dump_baudrate` and `PVT.rtcm_dump_baudrate` configuration
   parameters, which set the line speed of the NMEA and RTCM serial devices (9600
   baud by default).
+- Fixed the height, speed, and course printed by the telecommand `status`
+  command, which were rounded to a few significant digits. For instance, a
+  course over ground of 187.3 degrees was reported as `2e+02`.
 
 See the definitions of concepts and metrics at
 https://gnss-sdr.org/design-forces/

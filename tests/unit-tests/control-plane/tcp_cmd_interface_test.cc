@@ -24,14 +24,11 @@
 #include <map>
 #include <memory>
 #include <netinet/in.h>
-#include <pthread.h>
 #include <string>
 #include <sys/socket.h>
 #include <sys/time.h>
 #include <thread>
 #include <unistd.h>
-
-#ifndef ANDROID  // pthread_cancel is not available
 
 class TelecommandTestPvt : public PvtInterface
 {
@@ -72,43 +69,15 @@ public:
 class TcpCmdInterfaceTest : public ::testing::Test
 {
 protected:
-    void SetUp() override
-    {
-        // Ask the system for a free port
-        const int fd = socket(AF_INET, SOCK_STREAM, 0);
-        ASSERT_GE(fd, 0);
-        address_.sin_family = AF_INET;
-        address_.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-        address_.sin_port = 0;
-        socklen_t length = sizeof(address_);
-        const bool port_found = bind(fd, reinterpret_cast<sockaddr*>(&address_), sizeof(address_)) == 0 &&
-                                getsockname(fd, reinterpret_cast<sockaddr*>(&address_), &length) == 0;
-        close(fd);
-        ASSERT_TRUE(port_found);
-
-        cmd_interface_.set_pvt(std::make_shared<TelecommandTestPvt>());
-        const int port = ntohs(address_.sin_port);
-        server_ = std::thread([this, port] { cmd_interface_.run_cmd_server(port); });
-    }
-
-    void TearDown() override
-    {
-        if (server_.joinable())
-            {
-                // The server has no stop method, ControlThread also cancels it
-                pthread_cancel(server_.native_handle());
-                server_.join();
-            }
-    }
-
     // Sends a command and returns all that the server answers up to last_line
     std::string send_command(const std::string& command, const std::string& last_line) const
     {
+        const sockaddr_in address = server_address();
         int fd = -1;
         for (int attempt = 0; attempt < 100 && fd < 0; attempt++)
             {
                 fd = socket(AF_INET, SOCK_STREAM, 0);
-                if (connect(fd, reinterpret_cast<const sockaddr*>(&address_), sizeof(address_)) != 0)
+                if (connect(fd, reinterpret_cast<const sockaddr*>(&address), sizeof(address)) != 0)
                     {
                         close(fd);
                         fd = -1;
@@ -140,9 +109,42 @@ protected:
     }
 
 private:
-    TcpCmdInterface cmd_interface_;
-    sockaddr_in address_{};
-    std::thread server_;
+    // The server has no stop method: one server is started for the whole
+    // process and left running until it ends
+    static sockaddr_in server_address()
+    {
+        static const sockaddr_in address = start_server();
+        return address;
+    }
+
+    static sockaddr_in start_server()
+    {
+        // Ask the system for a free port
+        sockaddr_in address{};
+        address.sin_family = AF_INET;
+        address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        address.sin_port = 0;
+        socklen_t length = sizeof(address);
+        const int fd = socket(AF_INET, SOCK_STREAM, 0);
+        const bool port_found = fd >= 0 &&
+                                bind(fd, reinterpret_cast<sockaddr*>(&address), sizeof(address)) == 0 &&
+                                getsockname(fd, reinterpret_cast<sockaddr*>(&address), &length) == 0;
+        if (fd >= 0)
+            {
+                close(fd);
+            }
+        if (!port_found)
+            {
+                address.sin_port = 0;  // the test fails when it cannot connect
+                return address;
+            }
+
+        auto* cmd_interface = new TcpCmdInterface;  // used by the server thread, never deleted
+        cmd_interface->set_pvt(std::make_shared<TelecommandTestPvt>());
+        const int port = ntohs(address.sin_port);
+        std::thread([cmd_interface, port] { cmd_interface->run_cmd_server(port); }).detach();
+        return address;
+    }
 };
 
 
@@ -154,5 +156,3 @@ TEST_F(TcpCmdInterfaceTest, StatusReportsPvtWithoutRounding)
         "- Receiver Speed over Ground [km/h]: 87.4\n"
         "- Receiver Course over ground [deg]: 187.3\n");
 }
-
-#endif  // ANDROID

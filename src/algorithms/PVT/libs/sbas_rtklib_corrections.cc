@@ -16,11 +16,73 @@
 
 #include "sbas_rtklib_corrections.h"
 #include "SBAS_L1.h"
+#include "rtklib_rtkcmn.h"
 #include "rtklib_sbas.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <utility>
 #include <vector>
+
+#if USE_GLOG_AND_GFLAGS
+#include <glog/logging.h>
+#else
+#include <absl/log/log.h>
+#endif
+
+namespace
+{
+const char* utc_standard_name(int utc_id)
+{
+    static const std::array<const char*, 8> names{
+        "NICT", "NIST", "USNO", "BIPM", "European laboratory", "NTSC", "reserved", "not provided"};
+    return (utc_id >= 0 && utc_id < 8) ? names[static_cast<size_t>(utc_id)] : "unknown";
+}
+
+
+const char* service_provider_name(int provider_id)
+{
+    static const std::array<const char*, 9> names{
+        "WAAS", "EGNOS", "MSAS", "GAGAN", "SDCM", "BDSBAS", "KASS", "A-SBAS", "SPAN"};
+    return (provider_id >= 0 && provider_id < 9) ? names[static_cast<size_t>(provider_id)] : "unassigned";
+}
+
+
+void log_network_time(const sbsmsg_t& message, const sbsutc_t& utc)
+{
+    LOG(INFO) << "SBAS PRN " << message.prn << " MT12: GPS week " << utc.week
+              << ", TOW " << utc.tow << " s, UTC(" << utc_standard_name(utc.utc_id)
+              << "), leap seconds " << utc.dt_ls << " s, " << utc.dt_lsf
+              << " s from day " << utc.dn << " of week " << utc.wn_lsf
+              << " (mod 256), A0=" << utc.a0 << " s, A1=" << utc.a1 << " s/s";
+    const double time_difference_s = timediff(gpst2time(utc.week, utc.tow), utc.tof);
+    if (std::fabs(time_difference_s) >= 1.0)
+        {
+            LOG(WARNING) << "SBAS PRN " << message.prn << " MT12 time differs from its reception time by "
+                         << time_difference_s << " s";
+        }
+}
+
+
+void log_geo_almanacs(const sbsmsg_t& message, const sbsalm_t* almanacs)
+{
+    const gtime_t reception_time = gpst2time(message.week, message.tow);
+    for (int index = 0; index < NSBSALM; ++index)
+        {
+            const sbsalm_t& almanac = almanacs[index];
+            if (almanac.prn == 0 || timediff(almanac.tof, reception_time) != 0.0)
+                {
+                    continue;
+                }
+            LOG(INFO) << "SBAS PRN " << message.prn << " MT17: GEO PRN " << almanac.prn
+                      << " of " << service_provider_name(almanac.health >> 4)
+                      << " at longitude " << std::atan2(almanac.pos[1], almanac.pos[0]) * R2D
+                      << " deg, ranging " << ((almanac.health & 1) ? "off" : "on")
+                      << ", precision corrections " << ((almanac.health & 2) ? "off" : "on");
+        }
+}
+}  // namespace
+
 
 constexpr size_t Sbas_Rtklib_Corrections::MAX_PENDING_MESSAGES;
 constexpr double Sbas_Rtklib_Corrections::FUTURE_MESSAGE_TOLERANCE_S;
@@ -117,7 +179,15 @@ void Sbas_Rtklib_Corrections::update(int32_t gps_week, double gps_tow_s,
             std::copy_n(message.frame().cbegin(), SBAS_L1_DATA_FIELD_BYTES, rtklib_message.msg);
             rtklib_message.msg[SBAS_L1_DATA_FIELD_BYTES - 1] &= 0xC0U;
 
-            sbsupdatecorr(&rtklib_message, &d_navigation_data);
+            const int decoded_type = sbsupdatecorr(&rtklib_message, &d_navigation_data);
+            if (decoded_type == 12)
+                {
+                    log_network_time(rtklib_message, d_navigation_data.sbsutc);
+                }
+            else if (decoded_type == 17)
+                {
+                    log_geo_almanacs(rtklib_message, d_navigation_data.sbsalm);
+                }
         }
 }
 

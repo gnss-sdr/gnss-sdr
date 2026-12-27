@@ -88,6 +88,23 @@ double degfcorr(int ai)
 }
 
 
+/* full gps week from a week number broadcast modulo a number of weeks ---------
+ * args   : int    week      I   broadcast week number (0 to modulus-1)
+ *          int    ref_week  I   full gps week of reference
+ *          int    modulus   I   number of weeks of the broadcast field (256, 1024)
+ * return : the full gps week nearest to ref_week
+ *-----------------------------------------------------------------------------*/
+int sbsfullweek(int week, int ref_week, int modulus)
+{
+    int full_week = ref_week - ((ref_week - week) % modulus + modulus) % modulus;
+    if (ref_week - full_week > modulus / 2)
+        {
+            full_week += modulus;
+        }
+    return full_week;
+}
+
+
 /* decode type 1: prn masks --------------------------------------------------*/
 int decode_sbstype1(const sbsmsg_t *msg, sbssat_t *sbssat)
 {
@@ -298,6 +315,98 @@ int decode_sbstype9(const sbsmsg_t *msg, nav_t *nav)
 
     trace(5, "decode_sbstype9: prn=%d\n", msg->prn);
     return 1;
+}
+
+
+/* decode type 12: sbas network time/utc offset parameters -------------------*/
+int decode_sbstype12(const sbsmsg_t *msg, sbsutc_t *sbsutc)
+{
+    sbsutc_t utc = {};
+
+    trace(4, "decode_sbstype12:\n");
+
+    utc.a1 = getbits(msg->msg, 14, 24) * TWO_N50;
+    utc.a0 = getbits(msg->msg, 38, 32) * TWO_N30;
+    utc.tot = static_cast<int>(getbitu(msg->msg, 70, 8)) * 4096;
+    utc.wnt = sbsfullweek(static_cast<int>(getbitu(msg->msg, 78, 8)), msg->week, 256);
+    utc.dt_ls = getbits(msg->msg, 86, 8);
+    utc.wn_lsf = static_cast<int>(getbitu(msg->msg, 94, 8));
+    utc.dn = static_cast<int>(getbitu(msg->msg, 102, 8));
+    utc.dt_lsf = getbits(msg->msg, 110, 8);
+    utc.utc_id = static_cast<int>(getbitu(msg->msg, 118, 3));
+    utc.tow = static_cast<int>(getbitu(msg->msg, 121, 20));
+    utc.week = sbsfullweek(static_cast<int>(getbitu(msg->msg, 141, 10)), msg->week, 1024);
+    utc.tof = gpst2time(msg->week, msg->tow);
+
+    if (utc.tow >= 604800)
+        {
+            trace(2, "invalid time of week in sbas type 12: tow=%d\n", utc.tow);
+            return 0;
+        }
+    *sbsutc = utc;
+
+    trace(5, "decode_sbstype12: utc_id=%d dt_ls=%d week=%d tow=%d\n", utc.utc_id,
+        utc.dt_ls, utc.week, utc.tow);
+    return 1;
+}
+
+
+/* decode type 17: geo almanacs ----------------------------------------------*/
+int decode_sbstype17(const sbsmsg_t *msg, sbsalm_t *sbsalm)
+{
+    int i;
+    int n = 0;
+    int p;
+    int prn;
+    int t;
+    gtime_t t0;
+    gtime_t tof;
+
+    trace(4, "decode_sbstype17:\n");
+
+    /* time of day of applicability, common to the three almanacs */
+    t = static_cast<int>(getbitu(msg->msg, 215, 11)) * 64 - msg->tow % 86400;
+    if (t <= -43200)
+        {
+            t += 86400;
+        }
+    else if (t > 43200)
+        {
+            t -= 86400;
+        }
+    t0 = gpst2time(msg->week, msg->tow + t);
+    tof = gpst2time(msg->week, msg->tow);
+
+    for (i = 0; i < 3; i++)
+        {
+            p = 14 + 67 * i;
+            prn = static_cast<int>(getbitu(msg->msg, p + 2, 8));
+            if (prn == 0)
+                {
+                    continue; /* unused almanac */
+                }
+            if (prn < MINPRNSBS || prn > MAXPRNSBSALM)
+                {
+                    trace(2, "invalid prn in sbas type 17: prn=%3d\n", prn);
+                    continue;
+                }
+            sbsalm_t alm = {};
+            alm.t0 = t0;
+            alm.tof = tof;
+            alm.prn = prn;
+            alm.data_id = static_cast<int>(getbitu(msg->msg, p, 2));
+            alm.health = static_cast<int>(getbitu(msg->msg, p + 10, 8));
+            alm.pos[0] = getbits(msg->msg, p + 18, 15) * 2600.0;
+            alm.pos[1] = getbits(msg->msg, p + 33, 15) * 2600.0;
+            alm.pos[2] = getbits(msg->msg, p + 48, 9) * 26000.0;
+            alm.vel[0] = getbits(msg->msg, p + 57, 3) * 10.0;
+            alm.vel[1] = getbits(msg->msg, p + 60, 3) * 10.0;
+            alm.vel[2] = getbits(msg->msg, p + 63, 4) * 60.0;
+            sbsalm[prn - MINPRNSBS] = alm;
+            n++;
+        }
+    trace(5, "decode_sbstype17: nalm=%d\n", n);
+    return n > 0 ? 1 : 0;
 }
 
 
@@ -573,6 +682,12 @@ int sbsupdatecorr(const sbsmsg_t *msg, nav_t *nav)
             break;
         case 9:
             stat = decode_sbstype9(msg, nav);
+            break;
+        case 12:
+            stat = decode_sbstype12(msg, &nav->sbsutc);
+            break;
+        case 17:
+            stat = decode_sbstype17(msg, nav->sbsalm);
             break;
         case 18:
             stat = decode_sbstype18(msg, nav->sbsion);

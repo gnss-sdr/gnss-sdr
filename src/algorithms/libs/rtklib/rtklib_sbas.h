@@ -100,12 +100,15 @@ char *getfield(char *p, int pos);
 double varfcorr(int udre);
 double varicorr(int give);
 double degfcorr(int ai);
+int sbsfullweek(int week, int ref_week, int modulus);
 
 int decode_sbstype1(const sbsmsg_t *msg, sbssat_t *sbssat);
 int decode_sbstype2(const sbsmsg_t *msg, sbssat_t *sbssat);
 int decode_sbstype6(const sbsmsg_t *msg, sbssat_t *sbssat);
 int decode_sbstype7(const sbsmsg_t *msg, sbssat_t *sbssat);
 int decode_sbstype9(const sbsmsg_t *msg, nav_t *nav);
+int decode_sbstype12(const sbsmsg_t *msg, sbsutc_t *sbsutc);
+int decode_sbstype17(const sbsmsg_t *msg, sbsalm_t *sbsalm);
 int decode_sbstype18(const sbsmsg_t *msg, sbsion_t *sbsion);
 int decode_longcorr0(const sbsmsg_t *msg, int p, sbssat_t *sbssat);
 int decode_longcorr1(const sbsmsg_t *msg, int p, sbssat_t *sbssat);

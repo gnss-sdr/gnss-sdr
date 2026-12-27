@@ -1684,6 +1684,26 @@ int hybrid_observables_gs::general_work(int noutput_items __attribute__((unused)
 
             if (n_valid > 0 || n_trk_only > 0)
                 {
+                    // Without the Monitor, GSV still needs the signal and C/N0
+                    // of channels without a time reference. Add them after the
+                    // sensor tags and dump so an unaligned tracking sample
+                    // cannot advance the observation epoch.
+                    if (!d_conf.enable_monitor)
+                        {
+                            for (uint32_t n = 0; n < d_nchannels_out; n++)
+                                {
+                                    auto &obs = out[n][0];
+                                    if (!obs.Flag_valid_word && has_fresh_trk_data(n, d_Rx_clock_buffer.front()))
+                                        {
+                                            const auto &trk = d_last_trk_data[n];
+                                            obs.System = trk.System;
+                                            obs.PRN = trk.PRN;
+                                            std::copy_n(trk.Signal, sizeof(trk.Signal), obs.Signal);
+                                            obs.tracking_component = trk.tracking_component;
+                                            obs.CN0_dB_hz = trk.CN0_dB_hz;
+                                        }
+                                }
+                        }
                     // LOG(INFO) << "OBS: diff time: " << out[0][0].RX_time * 1000.0 - old_time_debug;
                     // old_time_debug = out[0][0].RX_time * 1000.0;
                     if (d_det_producer)

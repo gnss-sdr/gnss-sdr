@@ -3924,7 +3924,14 @@ int rtklib_pvt_gs::work(int noutput_items, gr_vector_const_void_star& input_item
                                         {
                                             if (current_RX_time_ms % d_nmea_rate_ms == 0)
                                                 {
-                                                    d_nmea_printer->Print_Nmea_Line(d_user_pvt_solver.get());
+                                                    // GSV also reports signals filtered out of the PVT input.
+                                                    std::vector<Gnss_Synchro> channels;
+                                                    channels.reserve(d_nchannels);
+                                                    for (uint32_t i = 0; i < d_nchannels; i++)
+                                                        {
+                                                            channels.push_back(in[i][epoch]);
+                                                        }
+                                                    d_nmea_printer->Print_Nmea_Line(d_user_pvt_solver.get(), channels);
                                                 }
                                         }
                                     if (d_rinex_output_enabled)

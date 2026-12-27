@@ -16,19 +16,28 @@
 
 
 #include "gnss_obs_codes.h"
+#include "gnss_synchro.h"
+#include "in_memory_configuration.h"
 #include "nmea_printer.h"
 #include "pvt_conf.h"
 #include "rtklib_rtkcmn.h"
 #include "rtklib_rtkpos.h"
 #include "rtklib_solution.h"
 #include "rtklib_solver.h"
+#include "sbas_raw_message.h"
+#include "sensor_data/sensor_data_aggregator.h"
+#include "sensor_data/sensor_data_source_configuration.h"
 #include "signal_enabled_flags.h"
 #include <gtest/gtest.h>
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <fstream>
 #include <limits>
+#include <map>
+#include <memory>
 #include <string>
+#include <vector>
 
 
 class NmeaPrinterTest : public ::testing::Test
@@ -412,6 +421,331 @@ TEST_F(NmeaPrinterTest, GsvLimitsEachSignalToNineSentences)
     const std::string last_sentence("$GPGSV,9,9,36,33,37,201,51,34,37,201,51,35,37,201,51,40,37,201,51,1*64\r\n");
     ASSERT_GT(gsv.size(), last_sentence.size());
     EXPECT_EQ(gsv.substr(gsv.size() - last_sentence.size()), last_sentence);
+
+    // A prediction must not displace a tracked satellite from the last page.
+    ssat[0].snr[0] = 0;
+    const std::string tracked = PrintGsv(sol, ssat);
+    EXPECT_EQ(tracked.find("$GPGSV,9,1,36,02,37,201,51"), 0U);
+    EXPECT_NE(tracked.find(",36,37,201,51,40,37,201,51,"), std::string::npos);
+}
+
+
+TEST_F(NmeaPrinterTest, GsvUsesTheCurrentFixForSatellitesWithoutObservations)
+{
+    const Nmea_Printer printer("", false, false, "");
+    Pvt_Conf conf;
+    const auto solver = std::make_shared<Rtklib_Solver>(rtk, conf, "filename", GPS_1C, false, false);
+    auto& sol = solver->pvt_sol;
+    sol.stat = SOLQ_SINGLE;
+    sol.time = gpst2time(2200, 0.0);
+    sol.rr[0] = RE_WGS84;
+
+    // At the start of the week the satellite is 30 degrees east of the
+    // receiver. The almanac puts it to the west at the same epoch.
+    auto& eph = solver->gps_ephemeris_map[3];
+    eph.PRN = 3;
+    eph.WN = 2200;
+    eph.sqrtA = std::sqrt(26560000.0);
+    eph.OMEGA_0 = GNSS_PI / 6.0;
+    auto& alm = solver->gps_almanac_map[3];
+    alm.PRN = 3;
+    alm.WNa = 2200 % 256;
+    alm.sqrtA = eph.sqrtA;
+    alm.OMEGA_0 = -1.0 / 6.0;
+
+    const std::string gsa = printer.get_GPGSA(solver.get());
+    EXPECT_EQ(printer.get_GPGSV(solver.get()), "$GPGSV,1,1,01,03,51,090,,,,,,,,,,,,,,1*5B\r\n");
+    EXPECT_EQ(printer.get_GPGSA(solver.get()), gsa);
+    EXPECT_DOUBLE_EQ(solver->pvt_ssat[2].azel[1], 0.0);
+
+    eph.WN--;
+    EXPECT_EQ(printer.get_GPGSV(solver.get()), "$GPGSV,1,1,01,03,51,270,,,,,,,,,,,,,,1*57\r\n");
+    sol.rr[0] = -RE_WGS84;
+    EXPECT_TRUE(printer.get_GPGSV(solver.get()).empty());
+    sol.rr[0] = RE_WGS84;
+    sol.time = gpst2time(2201, 0.0);
+    EXPECT_TRUE(printer.get_GPGSV(solver.get()).empty());
+}
+
+
+TEST_F(NmeaPrinterTest, GsvKeepsAFreshGpsOrbitAcrossAnIssueChange)
+{
+    const Nmea_Printer printer("", false, false, "");
+    Pvt_Conf conf;
+    const auto solver = std::make_shared<Rtklib_Solver>(rtk, conf, "filename", GPS_1C, false, false);
+    auto& sol = solver->pvt_sol;
+    sol.stat = SOLQ_SINGLE;
+    sol.time = gpst2time(2200, 0.0);
+    sol.rr[0] = RE_WGS84;
+
+    Gps_Ephemeris eph{};
+    eph.PRN = 3;
+    eph.WN = 2200;
+    eph.sqrtA = std::sqrt(26560000.0);
+    eph.OMEGA_0 = GNSS_PI / 6.0;
+    eph.IODE_SF3 = 1;
+    solver->store_gps_ephemeris(eph);
+    eph.IODE_SF3 = 2;
+    eph.sqrtA = 0.0;
+    solver->store_gps_ephemeris(eph);
+
+    ASSERT_EQ(solver->gps_previous_ephemeris_map.count(3), 1U);
+    EXPECT_EQ(printer.get_GPGSV(solver.get()), "$GPGSV,1,1,01,03,51,090,,,,,,,,,,,,,,1*5B\r\n");
+    EXPECT_DOUBLE_EQ(solver->pvt_ssat[2].azel[1], 0.0);
+    sol.time = gpst2time(2201, 0.0);
+    EXPECT_TRUE(printer.get_GPGSV(solver.get()).empty());
+}
+
+
+TEST_F(NmeaPrinterTest, GsvKeepsAFreshGalileoOrbitAcrossAnIssueChange)
+{
+    const Nmea_Printer printer("", false, false, "");
+    Pvt_Conf conf;
+    const auto solver = std::make_shared<Rtklib_Solver>(rtk, conf, "filename", GAL_1B, false, false);
+    auto& sol = solver->pvt_sol;
+    sol.stat = SOLQ_SINGLE;
+    sol.time = gst2time(1176, 0.0);
+    sol.rr[0] = RE_WGS84;
+
+    Galileo_Ephemeris eph{};
+    eph.PRN = 3;
+    eph.WN = 1176;
+    eph.nav_message_type = Galileo_Nav_Message_Type::INAV;
+    eph.IOD_ephemeris = 1;
+    eph.sqrtA = std::sqrt(29600000.0);
+    ASSERT_TRUE(solver->store_galileo_ephemeris(eph));
+    eph.IOD_ephemeris = 2;
+    eph.ecc = 1.0;
+    ASSERT_TRUE(solver->store_galileo_ephemeris(eph));
+    EXPECT_EQ(printer.get_GPGSV(solver.get()), "$GAGSV,1,1,01,03,90,000,,,,,,,,,,,,,,7*48\r\n");
+    sol.time = gst2time(1176, MAXDTOE_GAL + 1.0);
+    EXPECT_TRUE(printer.get_GPGSV(solver.get()).empty());
+}
+
+
+TEST_F(NmeaPrinterTest, GsvUsesGalileoReducedCedOnlyDuringItsValidityInterval)
+{
+    const Nmea_Printer printer("", false, false, "");
+    Pvt_Conf conf;
+    const auto solver = std::make_shared<Rtklib_Solver>(rtk, conf, "filename", GAL_1B | GAL_E5b, false, false);
+    auto& sol = solver->pvt_sol;
+    sol.stat = SOLQ_SINGLE;
+    sol.rr[0] = RE_WGS84;
+    auto& ced = solver->galileo_reduced_ced_map[3];
+    ced.PRN = 3;
+    ced.WN = 1176;
+    ced.TOTRedCED = 0;
+    ced.Omega0red = 1.0 / 6.0;
+    Gnss_Synchro channel{};
+    channel.System = 'E';
+    channel.PRN = 3;
+    channel.Signal[0] = '7';
+    channel.Signal[1] = 'X';
+    channel.tracking_component = Gnss_Synchro::TrackingComponent::Pilot;
+    channel.CN0_dB_hz = 42.0;
+
+    // The reference epoch is one second into this GST week.
+    sol.time = gst2time(1176, 0.0);
+    EXPECT_TRUE(printer.get_GPGSV(solver.get(), {channel}).empty());
+    sol.time = gst2time(1176, 1.0);
+    EXPECT_EQ(printer.get_GPGSV(solver.get(), {channel}), "$GAGSV,1,1,01,03,52,090,42,,,,,,,,,,,,,2*4C\r\n");
+    sol.time = gst2time(1176, 601.0);
+    EXPECT_TRUE(printer.get_GPGSV(solver.get(), {channel}).empty());
+    sol.time = gst2time(1177, 1.0);
+    EXPECT_TRUE(printer.get_GPGSV(solver.get(), {channel}).empty());
+
+    // A valid full orbit places the satellite below the horizon.
+    sol.time = gst2time(1176, 1.0);
+    auto& eph = solver->galileo_ephemeris_map[3];
+    eph.PRN = 3;
+    eph.WN = 1176;
+    eph.sqrtA = std::sqrt(29600000.0);
+    eph.OMEGA_0 = GNSS_PI;
+    EXPECT_TRUE(printer.get_GPGSV(solver.get(), {channel}).empty());
+}
+
+
+TEST_F(NmeaPrinterTest, GsvIdentifiesBeiDouB1cAndB2aTrackingComponents)
+{
+    const Nmea_Printer printer("", false, false, "");
+    Pvt_Conf conf;
+    const auto solver = std::make_shared<Rtklib_Solver>(rtk, conf, "filename", BDS_B1C | BDS_B2A, false, false);
+    solver->pvt_sol.stat = SOLQ_SINGLE;
+    solver->pvt_sol.time = bdt2gpst(bdt2time(844, 0.0));
+    solver->pvt_sol.rr[0] = RE_WGS84;
+    auto& eph = solver->beidou_cnav1_ephemeris_map[19];
+    eph.PRN = 19;
+    eph.WN = 844;
+    eph.sat_type = 3;
+    eph.A0 = 27906100.0;
+    Gnss_Synchro channel{};
+    channel.System = 'C';
+    channel.PRN = 19;
+    channel.Signal[1] = 'D';
+    channel.CN0_dB_hz = 42.0;
+    for (const auto component : {Gnss_Synchro::TrackingComponent::Data, Gnss_Synchro::TrackingComponent::Pilot})
+        {
+            channel.tracking_component = component;
+            channel.Signal[0] = '1';
+            EXPECT_EQ(printer.get_GPGSV(solver.get(), {channel}), "$BDGSV,1,1,01,19,90,000,42,,,,,,,,,,,,,3*41\r\n");
+            channel.Signal[0] = '5';
+            EXPECT_EQ(printer.get_GPGSV(solver.get(), {channel}), "$BDGSV,1,1,01,19,90,000,42,,,,,,,,,,,,,5*47\r\n");
+        }
+}
+
+
+TEST_F(NmeaPrinterTest, GsvUsesFreshSbasGeoEphemeris)
+{
+    const Nmea_Printer printer("", false, false, "");
+    Pvt_Conf conf;
+    const auto solver = std::make_shared<Rtklib_Solver>(rtk, conf, "filename", GPS_1C, false, false);
+    solver->set_ref_gps_week(2200);
+
+    // MT9 at the start of the GPS week. Place the GEO over longitude zero.
+    std::vector<uint8_t> frame(SBAS_L1_MSG_LENGTH_BYTES, 0U);
+    frame[0] = SBAS_L1_PREAMBLE_1;
+    setbitu(frame.data(), 8, 6, 9);
+    setbitu(frame.data(), 39, 30, 527050000);  // 42,164 km in units of 0.08 m
+    solver->store_sbas_message(Sbas_Raw_Message(0.0, 136, frame));
+
+    // Supply the observation epoch that timestamps the queued SBAS message.
+    std::map<int, Gnss_Synchro> observations;
+    for (int prn = 1; prn <= 4; ++prn)
+        {
+            auto& observation = observations[prn];
+            observation.PRN = prn;
+            observation.System = 'G';
+            observation.Signal[0] = '1';
+            observation.Signal[1] = 'C';
+            observation.fs = 4000000;
+            auto& eph = solver->gps_ephemeris_map[prn];
+            eph.PRN = prn;
+            eph.WN = 2200;
+            eph.sqrtA = std::sqrt(26560000.0);
+        }
+    InMemoryConfiguration configuration;
+    const SensorDataSourceConfiguration sensors(&configuration);
+    const SensorDataAggregator aggregator(sensors, {});
+    solver->get_PVT(observations, 1.0, aggregator, false);
+    ASSERT_TRUE(solver->solution_attempted());
+
+    // Isolate the GEO and use a known receiver position on the equator.
+    solver->clear_gps_ephemerides();
+    solver->pvt_ssat.fill(ssat_t{});
+    auto& sol = solver->pvt_sol;
+    sol = sol_t{};
+    sol.stat = SOLQ_SINGLE;
+    sol.time = gpst2time(2200, 0.0);
+    sol.rr[0] = RE_WGS84;
+    const std::string gsa = printer.get_GPGSA(solver.get());
+    EXPECT_EQ(printer.get_GPGSV(solver.get()), "$GPGSV,1,1,01,49,90,000,,,,,,,,,,,,,,1*51\r\n");
+    Gnss_Synchro channel{};
+    channel.PRN = 136;
+    channel.System = 'S';
+    channel.Signal[0] = 'S';
+    channel.Signal[1] = '1';
+    channel.CN0_dB_hz = 41.0;
+    EXPECT_EQ(printer.get_GPGSV(solver.get(), {channel}), "$GPGSV,1,1,01,49,90,000,41,,,,,,,,,,,,,1*54\r\n");
+    EXPECT_EQ(printer.get_GPGSA(solver.get()), gsa);
+    sol.rr[0] = -RE_WGS84;
+    EXPECT_TRUE(printer.get_GPGSV(solver.get()).empty());
+    sol.rr[0] = RE_WGS84;
+    sol.time = gpst2time(2200, MAXDTOE_SBS + 1.0);
+    EXPECT_TRUE(printer.get_GPGSV(solver.get()).empty());
+}
+
+
+TEST_F(NmeaPrinterTest, GsvReportsTheStrongestSignalFilteredBeforeTheFix)
+{
+    const Nmea_Printer printer("", false, false, "");
+    Pvt_Conf conf;
+    const auto solver = std::make_shared<Rtklib_Solver>(rtk, conf, "filename", GPS_1C, false, false);
+    solver->pvt_sol.stat = SOLQ_SINGLE;
+    solver->pvt_sol.time = gpst2time(2200, 0.0);
+    solver->pvt_sol.rr[0] = RE_WGS84;
+    auto& eph = solver->gps_ephemeris_map[3];
+    eph.PRN = 3;
+    eph.WN = 2200;
+    eph.sqrtA = std::sqrt(26560000.0);
+    eph.OMEGA_0 = GNSS_PI / 6.0;
+    eph.SV_health = 1;
+
+    Gnss_Synchro l1{};
+    l1.System = 'G';
+    l1.PRN = 3;
+    l1.Signal[0] = '1';
+    l1.Signal[1] = 'C';
+    l1.CN0_dB_hz = 38.0;
+    Gnss_Synchro l2 = l1;
+    l2.Signal[0] = '2';
+    l2.Signal[1] = 'S';
+    l2.CN0_dB_hz = 43.0;
+    EXPECT_EQ(printer.get_GPGSV(solver.get(), {l2, l1}), "$GPGSV,1,1,01,03,51,090,43,,,,,,,,,,,,,5*58\r\n");
+    EXPECT_EQ(solver->pvt_ssat[2].vs, 0);
+    EXPECT_EQ(solver->pvt_ssat[2].snr[0], 0);
+
+    l2.CN0_dB_hz = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_EQ(printer.get_GPGSV(solver.get(), {l2, l1}), "$GPGSV,1,1,01,03,51,090,38,,,,,,,,,,,,,1*50\r\n");
+    EXPECT_EQ(printer.get_GPGSV(solver.get()), "$GPGSV,1,1,01,03,51,090,,,,,,,,,,,,,,1*5B\r\n");
+
+    // A tie must preserve the signal already selected by the solver.
+    solver->pvt_ssat[2].snr[1] = 172;
+    solver->pvt_ssat[2].code[1] = CODE_L2S;
+    l1.CN0_dB_hz = 43.0;
+    EXPECT_EQ(printer.get_GPGSV(solver.get(), {l1}), "$GPGSV,1,1,01,03,51,090,43,,,,,,,,,,,,,5*58\r\n");
+    solver->pvt_sol.stat = SOLQ_NONE;
+    EXPECT_EQ(printer.get_GPGSV(solver.get(), {l1}), "$GPGSV,1,1,0,,,,,,,,,,,,,,,,*49\r\n");
+}
+
+
+TEST_F(NmeaPrinterTest, GsvKeepsMeasuredAnglesAndSeparatesConstellations)
+{
+    const Nmea_Printer printer("", false, false, "");
+    Pvt_Conf conf;
+    const auto solver = std::make_shared<Rtklib_Solver>(rtk, conf, "filename", GPS_1C, false, false);
+    solver->pvt_sol.stat = SOLQ_SINGLE;
+    solver->pvt_sol.time = gpst2time(2200, 0.0);
+    solver->pvt_sol.rr[0] = RE_WGS84;
+    auto& gps = solver->gps_almanac_map[3];
+    gps.PRN = 3;
+    gps.WNa = 2200 % 256;
+    gps.sqrtA = std::sqrt(26560000.0);
+    auto& gal = solver->galileo_almanac_map[3];
+    gal.PRN = 3;
+    gal.WNa = (2200 - 1024) % 4;
+    gal.sqrtA = std::sqrt(29600000.0);
+    auto& status = solver->pvt_ssat[2];
+    status.vs = 1;
+    status.azel[0] = 201.0 * D2R;
+    status.azel[1] = 37.0 * D2R;
+    status.snr[0] = 192;
+    const std::string measured = "$GPGSV,1,1,01,03,37,201,48,,,,,,,,,,,,,1*5D\r\n";
+    EXPECT_EQ(printer.get_GPGSV(solver.get()), measured + "$GAGSV,1,1,01,03,90,000,,,,,,,,,,,,,,7*48\r\n");
+    gal.ecc = 1.0;
+    EXPECT_EQ(printer.get_GPGSV(solver.get()), measured);
+}
+
+
+TEST_F(NmeaPrinterTest, GsvMatchesQzssL1CbToTheNominalPrn)
+{
+    const Nmea_Printer printer("", false, false, "");
+    Pvt_Conf conf;
+    const auto solver = std::make_shared<Rtklib_Solver>(rtk, conf, "filename", QZS_J1, false, false);
+    solver->pvt_sol.stat = SOLQ_SINGLE;
+    solver->pvt_sol.time = gpst2time(2200, 0.0);
+    solver->pvt_sol.rr[0] = RE_WGS84;
+    auto& eph = solver->gps_ephemeris_map[196];
+    eph.PRN = 196;
+    eph.WN = 2200;
+    eph.sqrtA = std::sqrt(26560000.0);
+    eph.OMEGA_0 = GNSS_PI / 6.0;
+    Gnss_Synchro channel{};
+    channel.System = 'J';
+    channel.PRN = 203;
+    channel.Signal[0] = 'J';
+    channel.Signal[1] = '1';
+    channel.CN0_dB_hz = 43.0;
+    EXPECT_EQ(printer.get_GPGSV(solver.get(), {channel}), "$QZGSV,1,1,01,196,51,090,43,,,,,,,,,,,,,1*7D\r\n");
 }
 
 

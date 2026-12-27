@@ -22,11 +22,13 @@
 #ifndef GNSS_SDR_NMEA_PRINTER_H
 #define GNSS_SDR_NMEA_PRINTER_H
 
+#include "gnss_synchro.h"
 #include <boost/date_time/posix_time/ptime.hpp>  // for ptime
 #include <cstdint>                               // for int32_t
 #include <fstream>                               // for ofstream
 #include <memory>                                // for shared_ptr
 #include <string>                                // for string
+#include <vector>
 
 /** \addtogroup PVT
  * \{ */
@@ -58,7 +60,7 @@ public:
     /*!
      * \brief Print NMEA PVT and satellite info to the initialized device
      */
-    bool Print_Nmea_Line(const Rtklib_Solver* const pvt_data);
+    bool Print_Nmea_Line(const Rtklib_Solver* pvt_data, const std::vector<Gnss_Synchro>& channels = {});
 
     /*!
      * \brief Returns GPGGA message (fix data)
@@ -70,10 +72,14 @@ public:
      */
     std::string get_GPGSA(const Rtklib_Solver* const pvt_data) const;
 
+    /*!
+     * \brief Returns GSV messages for satellites in view at the solution epoch.
+     */
+    std::string get_GPGSV(const Rtklib_Solver* pvt_data, const std::vector<Gnss_Synchro>& channels = {}) const;
+
 private:
     void close_serial() const;
     std::string get_GPGGA() const;  // fix data
-    std::string get_GPGSV() const;  // satellite data
     std::string get_GPGSA() const;  // overall satellite reception data
     std::string get_GPRMC() const;  // minimum recommended data
     std::string get_UTC_NMEA_time(const boost::posix_time::ptime d_position_UTC_time) const;

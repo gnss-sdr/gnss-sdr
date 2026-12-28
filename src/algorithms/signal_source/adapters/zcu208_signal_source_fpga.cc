@@ -189,6 +189,7 @@ ZCU208SignalSourceFPGA::ZCU208SignalSourceFPGA(const ConfigurationInterface* con
         }
 }
 
+
 ZCU208SignalSourceFPGA::~ZCU208SignalSourceFPGA()
 {
     // disable buffer overflow checking and buffer monitoring
@@ -251,6 +252,7 @@ ZCU208SignalSourceFPGA::~ZCU208SignalSourceFPGA()
         }
 }
 
+
 void ZCU208SignalSourceFPGA::connect(gr::top_block_sptr top_block)
 {
     if (top_block)
@@ -310,6 +312,7 @@ std::string ZCU208SignalSourceFPGA::find_clk104_i2c()
     return device.string();
 }
 
+
 void ZCU208SignalSourceFPGA::open_clk104_bridge(const std::string& path)
 {
     // Require a Linux child adapter of the board's I2C mux, already routed
@@ -342,6 +345,7 @@ void ZCU208SignalSourceFPGA::open_clk104_bridge(const std::string& path)
             throw std::runtime_error("Adapter does not support I2C_RDWR transfers");
         }
 }
+
 
 // ZCU208 Bank 68: AXI GPIO bits 0/1 drive CLK104 U12 S0/S1 via C11/B12.
 // Resolve the platform device at runtime because gpiochip numbers vary.
@@ -400,6 +404,7 @@ void ZCU208SignalSourceFPGA::open_clk104_mux(const std::string& controller)
     throw std::runtime_error("No gpiochip under " + path.string() + ". Check the Xilinx GPIO driver.");
 }
 
+
 void ZCU208SignalSourceFPGA::close_clk104_devices() noexcept
 {
     if (clk104_mux_fd_ >= 0)
@@ -414,11 +419,13 @@ void ZCU208SignalSourceFPGA::close_clk104_devices() noexcept
         }
 }
 
+
 void ZCU208SignalSourceFPGA::setup_clk104_bridge()
 {
     unsigned char b[] = {0xf0, 0x03};
     transfer_clk104(b, 2);
 }
+
 
 void ZCU208SignalSourceFPGA::transfer_clk104(unsigned char* data, uint16_t count, uint16_t flags)  // NOLINT(readability-make-member-function-const)
 {
@@ -445,6 +452,7 @@ void ZCU208SignalSourceFPGA::transfer_clk104(unsigned char* data, uint16_t count
     delay(2);  // Bridge SPI transaction must complete before another command.
 }
 
+
 void ZCU208SignalSourceFPGA::select_mux_input(unsigned input) const
 {
     gpio_v2_line_values values{};
@@ -456,6 +464,7 @@ void ZCU208SignalSourceFPGA::select_mux_input(unsigned input) const
         }
 }
 
+
 unsigned ZCU208SignalSourceFPGA::selected_mux_input() const
 {
     gpio_v2_line_values values{};
@@ -466,6 +475,7 @@ unsigned ZCU208SignalSourceFPGA::selected_mux_input() const
         }
     return values.bits & values.mask;
 }
+
 
 // Try the nominal U12 input first. Only the return path changes during
 // discovery: every SPI transaction is a read addressed to LMK SS1.
@@ -515,12 +525,14 @@ void ZCU208SignalSourceFPGA::select_lmk_readback()
     throw std::runtime_error("LMK04828 product ID readback failed (expected 0xd05b)." + results.str());
 }
 
+
 void ZCU208SignalSourceFPGA::write_register(unsigned char select, uint32_t word)
 {
     unsigned char b[] = {select, static_cast<unsigned char>(word >> 16),
         static_cast<unsigned char>(word >> 8), static_cast<unsigned char>(word)};
     transfer_clk104(b, 4);
 }
+
 
 uint16_t ZCU208SignalSourceFPGA::read_register(bool lmk, unsigned address)
 {
@@ -531,6 +543,7 @@ uint16_t ZCU208SignalSourceFPGA::read_register(bool lmk, unsigned address)
     transfer_clk104(reply, sizeof(reply), I2C_M_RD);
     return lmk ? reply[2] : (reply[1] << 8) | reply[2];
 }
+
 
 // LMK04828 readback verification masks exclude reset bits, reserved bits and fixed register writes.
 uint16_t ZCU208SignalSourceFPGA::lmk_mask(unsigned address)
@@ -562,6 +575,7 @@ uint16_t ZCU208SignalSourceFPGA::lmk_mask(unsigned address)
         }
     return 0;
 }
+
 
 void ZCU208SignalSourceFPGA::verify_registers(const std::vector<uint32_t>& words, bool lmk)
 {
@@ -601,6 +615,7 @@ void ZCU208SignalSourceFPGA::verify_registers(const std::vector<uint32_t>& words
                 }
         }
 }
+
 
 void ZCU208SignalSourceFPGA::wait_for_lmk_lock()
 {
@@ -678,6 +693,7 @@ void ZCU208SignalSourceFPGA::wait_for_lmk_lock()
     std::cout << "LMK04828 PLL1 and PLL2 locked.\n";
 }
 
+
 void ZCU208SignalSourceFPGA::wait_for_lmx_lock()
 {
     // TI LMX2594 R110[10:9]: only rb_LD_VTUNE = 2 indicates lock.
@@ -702,6 +718,7 @@ void ZCU208SignalSourceFPGA::wait_for_lmx_lock()
             delay(10);
         }
 }
+
 
 ZCU208SignalSourceFPGA::ClockPlan ZCU208SignalSourceFPGA::compute_clock_plan(
     uint64_t reference_frequency_hz, uint64_t sampling_frequency_hz, uint32_t reference_input)
@@ -824,6 +841,7 @@ ZCU208SignalSourceFPGA::ClockPlan ZCU208SignalSourceFPGA::compute_clock_plan(
     return plan;
 }
 
+
 void ZCU208SignalSourceFPGA::print_plan(const ClockPlan& plan)
 {
     std::cout << "Reference: " << plan.reference_frequency_hz << " Hz (CLKin" << plan.reference_input << ")\n"
@@ -841,6 +859,7 @@ void ZCU208SignalSourceFPGA::print_plan(const ClockPlan& plan)
               << "This profile changes shared LMK clocks, including PL/DAC references.\n";
 }
 
+
 void ZCU208SignalSourceFPGA::run_dynamic_bit_selection_process()
 {
     bool dynamic_bit_selection_active = true;
@@ -857,6 +876,7 @@ void ZCU208SignalSourceFPGA::run_dynamic_bit_selection_process()
                 }
         }
 }
+
 
 void ZCU208SignalSourceFPGA::run_buffer_monitor_process()
 {
@@ -881,6 +901,7 @@ void ZCU208SignalSourceFPGA::run_buffer_monitor_process()
                 }
         }
 }
+
 
 void ZCU208SignalSourceFPGA::delay(unsigned ms)
 {

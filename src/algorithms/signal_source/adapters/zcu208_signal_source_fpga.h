@@ -24,10 +24,10 @@
 #include "fpga_dynamic_bit_selection.h"
 #include "fpga_switch.h"
 #include "gnss_block_interface.h"
+#include "gnss_sdr_filesystem.h"
 #include "signal_source_base.h"
 #include <pmt/pmt.h>
 #include <cstdint>
-#include <filesystem>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -67,7 +67,8 @@ class ConfigurationInterface;
  * At least one RX channel must be enabled.
  *
  * \par Configuration parameters
- * - SignalSource.sampling_frequency_hz: ADC Tile 225 clock frequency in Hz (default: 4480000000).
+ * - SignalSource.sampling_frequency_hz: ADC Tile 225 clock frequency in Hz,
+ *   from 1 GHz to 5 GHz (default: 4480000000). See the valid values below.
  * - SignalSource.reference_clock_frequency_hz: reference clock frequency in Hz (default: 10230000).
  * - SignalSource.reference_clock_input: reference clock input (default: 0).
  *   - 0: CLKin0 (external reference clock).
@@ -84,8 +85,14 @@ class ConfigurationInterface;
  *   readback multiplexer (U12) input (default: a0090000.gpio).
  *
  * \par Clock and sample rate requirements
- * - The sampling rate of RFSoC ADC Tile 225 must be configured separately
- *   and must match SignalSource.sampling_frequency_hz.
+ * - The ADC clock is generated in integer-N mode from a 160 MHz reference, so
+ *   SignalSource.sampling_frequency_hz must be a multiple of:
+ *   - 20 MHz from 1 GHz to 1.42 GHz.
+ *   - 80 MHz from 1.44 GHz to 1.84 GHz.
+ *   - 40 MHz from 1.88 GHz to 3.72 GHz.
+ *   - 80 MHz from 3.76 GHz to 4.96 GHz.
+ * - The sampling rate of RFSoC ADC Tile 225 must be configured separately,
+ *   with the tile PLL bypassed, and must match SignalSource.sampling_frequency_hz.
  * - The frequency supplied to the selected reference clock input must
  *   match SignalSource.reference_clock_frequency_hz.
  * - The sample rate at the inputs of the acquisition and tracking
@@ -93,6 +100,14 @@ class ConfigurationInterface;
  *   If the DDC output rates are higher, additional downsampling must be
  *   implemented and configured in the programmable logic (PL) before
  *   the samples reach these cores.
+ *
+ * \par Platform requirements
+ * - Linux kernel 5.10 or newer (GPIO character device API v2).
+ * - The I2C adapter of the CLK104 (channel 5 of the I2C multiplexer at 0x74)
+ *   must be available as /dev/i2c-N, with no kernel driver bound to the
+ *   I2C-to-SPI bridge at address 0x2f.
+ * - The AXI GPIO controller selected by SignalSource.clk104_gpio_device must
+ *   provide exactly two lines.
  */
 class ZCU208SignalSourceFPGA : public SignalSourceBase
 {
@@ -168,7 +183,7 @@ private:
     // Sysfs symlink to the CLK104 I2C adapter on channel 5 of the
     // I2C multiplexer at address 0x74 on bus 1.
     // Resolved at runtime to determine the corresponding /dev/i2c-N device.
-    const std::filesystem::path LINK = "/sys/bus/i2c/devices/1-0074/channel-5";
+    const fs::path LINK = "/sys/bus/i2c/devices/1-0074/channel-5";
 
     struct LmkRegister
     {
@@ -458,7 +473,7 @@ private:
     void setup_clk104_bridge();
 
     // Send or receive one I2C message and throw if the transfer is incomplete.
-    void transfer_clk104(unsigned char* data, unsigned short count, uint16_t flags = 0);
+    void transfer_clk104(unsigned char* data, uint16_t count, uint16_t flags = 0);
 
     // ------------------------------------------------------------------------------------
     // CLK104 SPI readback multiplexer control

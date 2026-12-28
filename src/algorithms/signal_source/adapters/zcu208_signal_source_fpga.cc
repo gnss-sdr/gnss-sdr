@@ -1,6 +1,6 @@
 /*!
  * \file zcu208_signal_source_fpga.cc
- * \brief Signal source for the Analog Devices ZCU208 evaluation board
+ * \brief Signal source for the AMD ZCU208 evaluation board
  * directly connected to the FPGA accelerators.
  * This source implements only the ZCU208 control. It is NOT compatible with
  * conventional SDR acquisition and tracking blocks.
@@ -20,16 +20,11 @@
  */
 
 #include "zcu208_signal_source_fpga.h"
-#include "GPS_L1_CA.h"
-#include "GPS_L5.h"
-#include "ad9361_manager.h"
 #include "configuration_interface.h"
 #include "gnss_sdr_flags.h"
-#include "gnss_sdr_string_literals.h"
-#include <algorithm>  // for std::max
+#include <algorithm>  // for std::min
 #include <cerrno>     // errno, EINTR
 #include <chrono>     // for std::chrono
-#include <cmath>      // for std::floor
 #include <cstdio>     // std::snprintf
 #include <cstring>    // std::strerror
 #include <exception>  // for std::exception
@@ -110,7 +105,10 @@ ZCU208SignalSourceFPGA::ZCU208SignalSourceFPGA(const ConfigurationInterface* con
             open_clk104_mux(configuration->property(role + ".clk104_gpio_device", std::string("a0090000.gpio")));
             setup_clk104_bridge();
             std::cout << "Programming LMK (SS1)...\n";
-            for (auto w : plan.lmk_registers) write_register(0x02, w);
+            for (auto w : plan.lmk_registers)
+                {
+                    write_register(0x02, w);
+                }
             select_lmk_readback();
             verify_registers(plan.lmk_registers, true);
             wait_for_lmk_lock();
@@ -120,7 +118,10 @@ ZCU208SignalSourceFPGA::ZCU208SignalSourceFPGA(const ConfigurationInterface* con
             const auto final_r0 = plan.lmx_registers.back() & ~LMX_FCAL_EN_MASK;
             for (auto& word : plan.lmx_registers)
                 {
-                    if ((word >> 16) == 0) word &= ~LMX_MUXOUT_LD_SEL_MASK;
+                    if ((word >> 16) == 0)
+                        {
+                            word &= ~LMX_MUXOUT_LD_SEL_MASK;
+                        }
                 }
             std::cout << "Programming ADC LMX (SS3)...\n";
             try
@@ -129,7 +130,10 @@ ZCU208SignalSourceFPGA::ZCU208SignalSourceFPGA(const ConfigurationInterface* con
                         {
                             write_register(0x08, plan.lmx_registers[i]);
                             // Extra time after reset and between the two final FCAL writes.
-                            if (i == 0 || i == 1 || plan.lmx_registers[i] >> 16 == 0) delay(10);
+                            if (i == 0 || i == 1 || plan.lmx_registers[i] >> 16 == 0)
+                                {
+                                    delay(10);
+                                }
                         }
                     verify_registers(plan.lmx_registers, false);
                     wait_for_lmx_lock();
@@ -237,7 +241,7 @@ ZCU208SignalSourceFPGA::~ZCU208SignalSourceFPGA()
                     const auto lmx_r0 = lmx_profile[std::size(lmx_profile) - 1].value;
                     power_down(0x08, (lmx_r0 & ~uint32_t{0x08}) | uint32_t{0x01}, "ADC LMX");
                     // LMK register 0x0002: POWERDOWN=1. Disable the reference last.
-                    power_down(0x02, 0x000201u, "LMK");
+                    power_down(0x02, 0x000201U, "LMK");
                 }
             catch (const std::exception& e)
                 {
@@ -281,35 +285,26 @@ gr::basic_block_sptr ZCU208SignalSourceFPGA::get_right_block()
 std::string ZCU208SignalSourceFPGA::find_clk104_i2c()
 {
     // Resolve the CLK104 mux channel's sysfs link to its /dev/i2c-N device path.
-    std::error_code ec;
-    const auto adapter = std::filesystem::canonical(LINK, ec);
+    errorlib::error_code ec;
+    const auto adapter = fs::canonical(LINK, ec);
 
     if (ec)
         {
-            std::cout << "Cannot resolve CLK104 I2C link: "
-                      << LINK.string() << ": " << ec.message()
-                      << std::endl;
-            std::exit(0);
+            throw std::runtime_error("Cannot resolve CLK104 I2C link: " + LINK.string() + ": " + ec.message());
         }
 
-    const auto device =
-        std::filesystem::path("/dev") / adapter.filename();
+    const auto device = fs::path("/dev") / adapter.filename();
 
-    const bool exists = std::filesystem::exists(device, ec);
+    const bool exists = fs::exists(device, ec);
 
     if (ec)
         {
-            std::cout << "Cannot check CLK104 I2C device: "
-                      << device.string() << ": " << ec.message()
-                      << std::endl;
-            std::exit(0);
+            throw std::runtime_error("Cannot check CLK104 I2C device: " + device.string() + ": " + ec.message());
         }
 
     if (!exists)
         {
-            std::cout << "CLK104 I2C device not found: "
-                      << device.string() << std::endl;
-            std::exit(0);
+            throw std::runtime_error("CLK104 I2C device not found: " + device.string());
         }
 
     return device.string();
@@ -341,7 +336,7 @@ void ZCU208SignalSourceFPGA::open_clk104_bridge(const std::string& path)
             const std::string error = std::strerror(errno);
             throw std::runtime_error("Failed to lock I2C adapter: " + error);
         }
-    unsigned long funcs = 0;
+    unsigned long funcs = 0;  // NOLINT(google-runtime-int)
     if (ioctl(clk104_i2c_fd_, I2C_FUNCS, &funcs) < 0 || !(funcs & I2C_FUNC_I2C))
         {
             throw std::runtime_error("Adapter does not support I2C_RDWR transfers");
@@ -352,15 +347,23 @@ void ZCU208SignalSourceFPGA::open_clk104_bridge(const std::string& path)
 // Resolve the platform device at runtime because gpiochip numbers vary.
 void ZCU208SignalSourceFPGA::open_clk104_mux(const std::string& controller)
 {
-    const auto path = std::filesystem::path("/sys/bus/platform/devices") / controller;
-    if (!std::filesystem::is_directory(path))
-        throw std::runtime_error("Missing CLK104 AXI GPIO " + path.string() + ". Check the running device tree and clk104_gpio_device.");
-    for (const auto& entry : std::filesystem::directory_iterator(path))
+    const auto path = fs::path("/sys/bus/platform/devices") / controller;
+    if (!fs::is_directory(path))
+        {
+            throw std::runtime_error("Missing CLK104 AXI GPIO " + path.string() + ". Check the running device tree and clk104_gpio_device.");
+        }
+    for (const auto& entry : fs::directory_iterator(path))
         {
             const auto name = entry.path().filename().string();
-            if (name.rfind("gpiochip", 0) != 0) continue;
+            if (name.rfind("gpiochip", 0) != 0)
+                {
+                    continue;
+                }
             const int chip = open(("/dev/" + name).c_str(), O_RDONLY | O_CLOEXEC);
-            if (chip < 0) throw std::system_error(errno, std::generic_category(), "Opening " + name);
+            if (chip < 0)
+                {
+                    throw std::system_error(errno, std::generic_category(), "Opening " + name);
+                }
             gpiochip_info info{};
             if (ioctl(chip, GPIO_GET_CHIPINFO_IOCTL, &info) < 0)
                 {
@@ -386,7 +389,10 @@ void ZCU208SignalSourceFPGA::open_clk104_mux(const std::string& controller)
             const int result = ioctl(chip, GPIO_V2_GET_LINE_IOCTL, &request);
             const int error = errno;
             close(chip);
-            if (result < 0) throw std::system_error(error, std::generic_category(), "Selecting CLK104 LMK readback");
+            if (result < 0)
+                {
+                    throw std::system_error(error, std::generic_category(), "Selecting CLK104 LMK readback");
+                }
             clk104_mux_fd_ = request.fd;
             std::cout << "CLK104 AXI GPIO " << controller << " on /dev/" << name << " (SEL0=0, SEL1=1)\n";
             return;
@@ -414,7 +420,7 @@ void ZCU208SignalSourceFPGA::setup_clk104_bridge()
     transfer_clk104(b, 2);
 }
 
-void ZCU208SignalSourceFPGA::transfer_clk104(unsigned char* data, unsigned short count, uint16_t flags)
+void ZCU208SignalSourceFPGA::transfer_clk104(unsigned char* data, uint16_t count, uint16_t flags)  // NOLINT(readability-make-member-function-const)
 {
     i2c_msg m{};
     m.addr = 0x2f;
@@ -445,7 +451,9 @@ void ZCU208SignalSourceFPGA::select_mux_input(unsigned input) const
     values.mask = 3;
     values.bits = input;
     if (ioctl(clk104_mux_fd_, GPIO_V2_LINE_SET_VALUES_IOCTL, &values) < 0)
-        throw std::system_error(errno, std::generic_category(), "Selecting CLK104 U12 readback input");
+        {
+            throw std::system_error(errno, std::generic_category(), "Selecting CLK104 U12 readback input");
+        }
 }
 
 unsigned ZCU208SignalSourceFPGA::selected_mux_input() const
@@ -453,7 +461,9 @@ unsigned ZCU208SignalSourceFPGA::selected_mux_input() const
     gpio_v2_line_values values{};
     values.mask = 3;
     if (ioctl(clk104_mux_fd_, GPIO_V2_LINE_GET_VALUES_IOCTL, &values) < 0)
-        throw std::system_error(errno, std::generic_category(), "Reading CLK104 U12 GPIOs");
+        {
+            throw std::system_error(errno, std::generic_category(), "Reading CLK104 U12 GPIOs");
+        }
     return values.bits & values.mask;
 }
 
@@ -462,7 +472,7 @@ unsigned ZCU208SignalSourceFPGA::selected_mux_input() const
 void ZCU208SignalSourceFPGA::select_lmk_readback()
 {
     std::ostringstream results;
-    for (unsigned input : {2u, 1u, 3u, 0u})
+    for (unsigned input : {2U, 1U, 3U, 0U})
         {
             select_mux_input(input);
             delay(2);
@@ -482,10 +492,10 @@ void ZCU208SignalSourceFPGA::select_lmk_readback()
     constexpr uint32_t status_readback = 0x015f3b;
     try
         {
-            for (const auto word : {0x015f03u, 0x015f04u})
+            for (const auto word : {0x015f03U, 0x015f04U})
                 {
                     write_register(0x02, word);
-                    results << (word == 0x015f03u ? " STATUS_LD1 low:" : " STATUS_LD1 high:");
+                    results << (word == 0x015f03U ? " STATUS_LD1 low:" : " STATUS_LD1 high:");
                     for (unsigned input = 0; input < 4; ++input)
                         {
                             select_mux_input(input);
@@ -516,7 +526,7 @@ uint16_t ZCU208SignalSourceFPGA::read_register(bool lmk, unsigned address)
 {
     // SC18IS602B buffers the three simultaneous MISO bytes. Finish
     // the command with STOP before fetching the buffer in a separate read.
-    write_register(lmk ? 0x02 : 0x08, 0x800000u | (address << (lmk ? 8 : 16)));
+    write_register(lmk ? 0x02 : 0x08, 0x800000U | (address << (lmk ? 8 : 16)));
     unsigned char reply[3]{};
     transfer_clk104(reply, sizeof(reply), I2C_M_RD);
     return lmk ? reply[2] : (reply[1] << 8) | reply[2];
@@ -525,16 +535,31 @@ uint16_t ZCU208SignalSourceFPGA::read_register(bool lmk, unsigned address)
 // LMK04828 readback verification masks exclude reset bits, reserved bits and fixed register writes.
 uint16_t ZCU208SignalSourceFPGA::lmk_mask(unsigned address)
 {
-    if (address == 0) return 0x10;
-    if (address == 2) return 0x01;
+    if (address == 0)
+        {
+            return 0x10;
+        }
+    if (address == 2)
+        {
+            return 0x01;
+        }
     if (address >= 0x100 && address < 0x138)
         {
             constexpr uint8_t output[] = {0x7f, 0xff, 0, 0xff, 0x7f, 0x1f, 0xff, 0xff};
             return output[address % 8];
         }
-    if (address >= 0x138 && address <= 0x16e) return LMK_REGISTER_MASKS[address - 0x138];
-    if (address == 0x173) return 0x60;
-    if (address == 0x17c || address == 0x17d) return 0xff;
+    if (address >= 0x138 && address <= 0x16e)
+        {
+            return LMK_REGISTER_MASKS[address - 0x138];
+        }
+    if (address == 0x173)
+        {
+            return 0x60;
+        }
+    if (address == 0x17c || address == 0x17d)
+        {
+            return 0xff;
+        }
     return 0;
 }
 
@@ -547,12 +572,23 @@ void ZCU208SignalSourceFPGA::verify_registers(const std::vector<uint32_t>& words
     for (auto it = words.rbegin(); it != words.rend(); ++it)
         {
             const unsigned address = *it >> shift;
-            if (address == 0 && checked_zero) continue;
-            if (address == 0) checked_zero = true;
+            if (address == 0 && checked_zero)
+                {
+                    continue;
+                }
+            if (address == 0)
+                {
+                    checked_zero = true;
+                }
             if (!lmk && address >= std::size(LMX_REGISTER_MASKS))
-                throw std::logic_error("Missing LMX2594 readback mask");
+                {
+                    throw std::logic_error("Missing LMX2594 readback mask");
+                }
             const auto mask = lmk ? lmk_mask(address) : LMX_REGISTER_MASKS[address];
-            if (!mask) continue;
+            if (!mask)
+                {
+                    continue;
+                }
             const auto expected = *it & mask;
             const auto actual = read_register(lmk, address);
             if ((actual & mask) != expected)
@@ -573,12 +609,14 @@ void ZCU208SignalSourceFPGA::wait_for_lmk_lock()
     // STATUS_LD1 must remain available for SPI readback.
     constexpr uint16_t LOCK_MASK = 0x02;
     const auto saved = read_register(true, 0x16e);
-    const auto pll2_output = (2u << 3) | (saved & 0x07u);
+    const auto pll2_output = (2U << 3) | (saved & 0x07U);
     try
         {
-            write_register(0x02, 0x016e00u | pll2_output);
+            write_register(0x02, 0x016e00U | pll2_output);
             if (read_register(true, 0x16e) != pll2_output)
-                throw std::runtime_error("Cannot select LMK04828 PLL2 lock indication on STATUS_LD2");
+                {
+                    throw std::runtime_error("Cannot select LMK04828 PLL2 lock indication on STATUS_LD2");
+                }
 
             const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
             unsigned consecutive = 0;
@@ -588,7 +626,10 @@ void ZCU208SignalSourceFPGA::wait_for_lmk_lock()
                     const auto pll2 = read_register(true, 0x183);
                     const bool locked = (pll1 & LOCK_MASK) && (pll2 & LOCK_MASK);
                     consecutive = locked ? consecutive + 1 : 0;
-                    if (consecutive == 2) break;
+                    if (consecutive == 2)
+                        {
+                            break;
+                        }
                     if (std::chrono::steady_clock::now() >= deadline)
                         {
                             std::ostringstream error;
@@ -603,10 +644,10 @@ void ZCU208SignalSourceFPGA::wait_for_lmk_lock()
                                     const auto mode = read_register(true, 0x147);
                                     error << ", 0x146=0x" << inputs << ", 0x147=0x" << mode
                                           << ", 0x184=0x" << selection << ", 0x188=0x" << holdover
-                                          << ", requested CLKin" << ((mode >> 4) & 7u)
-                                          << ", selected CLKin[2:0]=" << ((selection >> 5) & 1u)
-                                          << ((selection >> 4) & 1u) << ((selection >> 3) & 1u)
-                                          << ", holdover=" << ((holdover & 0x10u) ? "active" : "inactive");
+                                          << ", requested CLKin" << ((mode >> 4) & 7U)
+                                          << ", selected CLKin[2:0]=" << ((selection >> 5) & 1U)
+                                          << ((selection >> 4) & 1U) << ((selection >> 3) & 1U)
+                                          << ", holdover=" << ((holdover & 0x10U) ? "active" : "inactive");
                                 }
                             catch (const std::exception& e)
                                 {
@@ -621,7 +662,7 @@ void ZCU208SignalSourceFPGA::wait_for_lmk_lock()
         {
             try
                 {
-                    write_register(0x02, 0x016e00u | saved);
+                    write_register(0x02, 0x016e00U | saved);
                 }
             catch (const std::exception& e)
                 {
@@ -629,9 +670,11 @@ void ZCU208SignalSourceFPGA::wait_for_lmk_lock()
                 }
             throw;
         }
-    write_register(0x02, 0x016e00u | saved);
+    write_register(0x02, 0x016e00U | saved);
     if (read_register(true, 0x16e) != saved)
-        throw std::runtime_error("Failed to restore LMK04828 STATUS_LD2");
+        {
+            throw std::runtime_error("Failed to restore LMK04828 STATUS_LD2");
+        }
     std::cout << "LMK04828 PLL1 and PLL2 locked.\n";
 }
 
@@ -643,9 +686,12 @@ void ZCU208SignalSourceFPGA::wait_for_lmx_lock()
     while (true)
         {
             const auto status = read_register(false, 110);
-            const auto vtune = (status >> 9) & 0x03u;
+            const auto vtune = (status >> 9) & 0x03U;
             consecutive = vtune == 2 ? consecutive + 1 : 0;
-            if (consecutive == 2) return;
+            if (consecutive == 2)
+                {
+                    return;
+                }
             if (std::chrono::steady_clock::now() >= deadline)
                 {
                     std::ostringstream error;
@@ -667,9 +713,9 @@ ZCU208SignalSourceFPGA::ClockPlan ZCU208SignalSourceFPGA::compute_clock_plan(
         {
             throw std::invalid_argument("CLK104 requires a 1-500 MHz reference on CLKin0, CLKin1 or CLKin2");
         }
-    if (sampling_frequency_hz < 10000000 || sampling_frequency_hz > 7500000000)
+    if (sampling_frequency_hz < 1000000000ULL || sampling_frequency_hz > 5000000000ULL)
         {
-            throw std::invalid_argument("CLK104 planner supports ADC clocks from 10 MHz to 7.5 GHz through the LMX channel divider");
+            throw std::invalid_argument("ZCU208 ADC sampling frequency must be between 1 GHz and 5 GHz");
         }
 
     ClockPlan plan{};
@@ -716,7 +762,10 @@ ZCU208SignalSourceFPGA::ClockPlan ZCU208SignalSourceFPGA::compute_clock_plan(
         }
     if (plan.lmx_channel_divider == 0)
         {
-            throw std::invalid_argument("Sampling frequency has no exact integer-N LMX plan with a 160 MHz reference");
+            throw std::invalid_argument(
+                "Sampling frequency has no exact integer-N LMX plan with a 160 MHz reference. "
+                "Use a multiple of 20 MHz (1 to 1.42 GHz), 40 MHz (1.88 to 3.72 GHz) "
+                "or 80 MHz (1.44 to 1.84 GHz and 3.76 to 4.96 GHz)");
         }
     const uint32_t pfd_delay = plan.lmx_vco_hz <= 12500000000ULL ? 1 : 2;
     const uint32_t min_n = pfd_delay == 1 ? 28 : 32;
@@ -749,20 +798,23 @@ ZCU208SignalSourceFPGA::ClockPlan ZCU208SignalSourceFPGA::compute_clock_plan(
                         found = true;
                     }
             }
-        if (!found) throw std::logic_error("CLK104 profile is missing a required register");
+        if (!found)
+            {
+                throw std::logic_error("CLK104 profile is missing a required register");
+            }
     };
-    const auto r_address = 0x153u + 2 * reference_input;
+    const auto r_address = 0x153U + 2 * reference_input;
     patch(plan.lmk_registers, r_address, 8, 0x3F, plan.pll1_r >> 8);
     patch(plan.lmk_registers, r_address + 1, 8, 0xFF, plan.pll1_r);
     patch(plan.lmk_registers, 0x159, 8, 0x3F, plan.pll1_n >> 8);
     patch(plan.lmk_registers, 0x15A, 8, 0xFF, plan.pll1_n);
     // Enable the selected input, preserving the other input enables/types.
-    patch(plan.lmk_registers, 0x146, 8, 1u << (3 + reference_input), 1u << (3 + reference_input));
+    patch(plan.lmk_registers, 0x146, 8, 1U << (3 + reference_input), 1U << (3 + reference_input));
     patch(plan.lmk_registers, 0x147, 8, 0x70, reference_input << 4);
     if (reference_input < 2)
         {
             const auto mux_shift = reference_input * 2;
-            patch(plan.lmk_registers, 0x147, 8, 3u << mux_shift, 2u << mux_shift);
+            patch(plan.lmk_registers, 0x147, 8, 3U << mux_shift, 2U << mux_shift);
         }
     patch(plan.lmx_registers, 34, 16, 0x07, plan.lmx_n >> 16);
     patch(plan.lmx_registers, 36, 16, 0xFFFF, plan.lmx_n);

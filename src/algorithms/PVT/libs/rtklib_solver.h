@@ -235,6 +235,8 @@ public:
     //! validity interval of the flag includes tow_obs
     bool has_active_has_do_not_use(const std::string& system, int prn, uint32_t tow_obs) const;
     void store_sbas_message(const Sbas_Raw_Message& message);
+    //! Current and previous GEO ephemerides decoded from SBAS message type 9.
+    const std::array<seph_t, NSATSBS * 2>& sbas_ephemerides() const { return d_sbas_corrections.ephemerides(); }
     void store_gps_ephemeris(const Gps_Ephemeris& ephemeris);
     void clear_gps_ephemerides();
     bool store_galileo_ephemeris(const Galileo_Ephemeris& ephemeris);

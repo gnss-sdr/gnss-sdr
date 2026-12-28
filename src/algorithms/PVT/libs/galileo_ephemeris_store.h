@@ -106,6 +106,11 @@ public:
         return d_inav_ephemeris_map;
     }
 
+    const Ephemeris_Map& previous_inav() const
+    {
+        return d_previous_inav_ephemeris_map;
+    }
+
     const Ephemeris_Map& fnav() const
     {
         return d_fnav_ephemeris_map;

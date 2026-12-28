@@ -132,3 +132,71 @@ TEST_F(DeterministicObservablesTest, ExpandedLookaheadWithoutValidObservations)
 {
     check_clock_progress(false, true);
 }
+
+
+TEST_F(DeterministicObservablesTest, TrackingOnlyChannelKeepsTheObservationEpoch)
+{
+    Obs_Conf conf;
+    conf.nchannels_in = 3;
+    conf.nchannels_out = 2;
+    conf.enable_monitor = false;
+    auto observables = hybrid_observables_gs_make(conf);
+    const auto item_size = sizeof(Gnss_Synchro);
+    auto top_block = gr::make_top_block("tracking_only_observables_test");
+    for (int i = 0; i < 3; ++i)
+        {
+            top_block->connect(gr::blocks::vector_source_b::make(std::vector<uint8_t>{}, false, item_size), 0, observables, i);
+        }
+    for (int i = 0; i < 2; ++i)
+        {
+            top_block->connect(observables, i, gr::blocks::null_sink::make(item_size), 0);
+        }
+    top_block->run();
+
+    // GPS samples bracket the first epoch at 20 ms. The latest E6 sample
+    // is ahead of that epoch and has no time of week.
+    Gnss_Synchro gps[2]{};
+    for (int i = 0; i < 2; ++i)
+        {
+            gps[i].System = 'G';
+            gps[i].PRN = 1;
+            gps[i].fs = 4000000;
+            gps[i].Tracking_sample_counter = 76000 + 8000 * i;
+            gps[i].TOW_at_current_symbol_ms = 100019 + 2 * i;
+            gps[i].Flag_valid_word = true;
+        }
+    Gnss_Synchro e6{};
+    e6.Channel_ID = 1;
+    e6.System = 'E';
+    e6.PRN = 3;
+    e6.Signal[0] = 'E';
+    e6.Signal[1] = '6';
+    e6.tracking_component = Gnss_Synchro::TrackingComponent::Pilot;
+    e6.fs = 4000000;
+    e6.Tracking_sample_counter = 100000;
+    e6.CN0_dB_hz = 42.0;
+    Gnss_Synchro clock_input{};
+    Gnss_Synchro output[2]{};
+    gr_vector_const_void_star inputs{gps, &e6, &clock_input};
+    gr_vector_void_star outputs{&output[0], &output[1]};
+    gr_vector_int available{2, 1, 1};
+    const uint32_t history_ticks = observables_clock_ticks(conf.observable_interval_ms);
+    for (uint32_t tick = 1; tick <= history_ticks; ++tick)
+        {
+            clock_input.Tracking_sample_counter = tick * 80000ULL;
+            ASSERT_EQ(observables->general_work(1, available, inputs, outputs), tick == history_ticks ? 1 : 0);
+            available[0] = available[1] = 0;
+        }
+    ASSERT_TRUE(output[0].Flag_valid_word);
+    EXPECT_EQ(output[1].PRN, e6.PRN);
+    EXPECT_STREQ(output[1].observation_code(), "6C");
+    EXPECT_DOUBLE_EQ(output[1].CN0_dB_hz, e6.CN0_dB_hz);
+    EXPECT_FALSE(output[1].Flag_valid_word);
+    EXPECT_FALSE(output[1].Flag_valid_pseudorange);
+    EXPECT_DOUBLE_EQ(output[1].RX_time, output[0].RX_time);
+    EXPECT_EQ(output[1].Tracking_sample_counter, 0U);
+
+    // Tracking alone must not produce an extra epoch with the monitor off.
+    clock_input.Tracking_sample_counter += 80000;
+    EXPECT_EQ(observables->general_work(1, available, inputs, outputs), 0);
+}

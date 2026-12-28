@@ -181,9 +181,14 @@ static int nmea_gsv_signal_id(int sys, unsigned char code, int fallback_signal_i
                 case CODE_L2Q:
                     return 2; /* B1Q */
                 case CODE_L1C:
+                case CODE_L1D:
+                case CODE_L1P:
+                case CODE_L1X:
                 case CODE_L1I:
                 case CODE_L1Q:
                     return 3; /* B1C */
+                case CODE_L5D:
+                case CODE_L5P:
                 case CODE_L5I:
                     return 5; /* B2-a */
                 case CODE_L7I:
@@ -308,11 +313,16 @@ static void outnmea_gsv_system(std::string &out, const char *sentence, const ssa
 
             if (nsat > MAX_GSV_SATS)
                 {
-                    // Keep the satellites used in the fix first, then
-                    // list the selection by satellite number again.
+                    // Keep the satellites used in the fix first, followed
+                    // by the other tracked satellites, then predictions.
                     const auto first = signal_sats.begin();
-                    std::stable_partition(first, first + nsat,
+                    const auto unused = std::stable_partition(first, first + nsat,
                         [ssat](int sat) { return ssat[sat - 1].vs != 0; });
+                    std::stable_partition(unused, first + nsat,
+                        [ssat](int sat) {
+                            const auto &snr = ssat[sat - 1].snr;
+                            return std::any_of(snr, snr + NFREQ, [](unsigned char value) { return value != 0; });
+                        });
                     nsat = MAX_GSV_SATS;
                     std::sort(first, first + nsat);
                 }
@@ -340,9 +350,13 @@ static void outnmea_gsv_system(std::string &out, const char *sentence, const ssa
                                             az += 360;
                                         }
                                     const double el = ssat[sat - 1].azel[1] * R2D;
-                                    const double snr = signal.snr * 0.25;
-                                    p += std::snprintf(p, MAXSOLBUF - (p - s), ",%02d,%02.0f,%03d,%02.0f",
-                                        nmea_gsv_prn(sat), el, az, snr);
+                                    p += std::snprintf(p, MAXSOLBUF - (p - s), ",%02d,%02.0f,%03d,",
+                                        nmea_gsv_prn(sat), el, az);
+                                    // The SNR field is empty when the satellite is not tracked.
+                                    if (signal.snr != 0)
+                                        {
+                                            p += std::snprintf(p, MAXSOLBUF - (p - s), "%02.0f", signal.snr * 0.25);
+                                        }
                                 }
                             else
                                 {

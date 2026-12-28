@@ -87,6 +87,8 @@ option(ENABLE_AD9361 "Enable the use of AD9361 direct to FPGA hardware, requires
 
 option(ENABLE_MAX2771 "Enable the use of MAX2771 direct to FPGA hardware, requires the spidev driver" OFF)
 
+option(ENABLE_ZCU208 "Enable the use of the ZCU208 development board direct to FPGA hardware" OFF)
+
 option(ENABLE_DMA_PROXY "Enable the use of the DMA direct to FPGA hardware, requires the DMA Proxy driver" OFF)
 
 option(ENABLE_RAW_UDP "Enable the use of high-optimized custom UDP packet sample source, requires libpcap" OFF)
@@ -3226,6 +3228,14 @@ if(ENABLE_DMA_PROXY AND NOT ENABLE_FPGA)
         message(FATAL_ERROR "ENABLE_DMA_PROXY can only be set when ENABLE_FPGA is also set.")
     endif()
 endif()
+if(ENABLE_ZCU208 AND NOT ENABLE_FPGA)
+    message(STATUS "The ZCU208 development board is enabled, but the FPGA is not enabled. The FPGA is required when using the ZCU208 Development Board.")
+    if(ENABLE_PACKAGING)
+        set(ENABLE_ZCU208 OFF)
+    else()
+        message(FATAL_ERROR "ENABLE_ZCU208 can only be set when ENABLE_FPGA is also set.")
+    endif()
+endif()
 
 
 
@@ -3259,6 +3269,34 @@ if(ENABLE_MAX2771)
     endif()
 endif()
 
+#####################################################################
+# ZCU208 I2C and GPIO userspace headers
+# Checks compilation support, not target kernel driver configuration.
+#####################################################################
+if(ENABLE_ZCU208)
+    unset(ZCU208_LINUX_HEADERS_FOUND CACHE)
+    include(CheckCXXSourceCompiles)
+    check_cxx_source_compiles("
+        #include <linux/gpio.h>
+        #include <linux/i2c-dev.h>
+        #include <linux/i2c.h>
+        int main()
+        { return (sizeof(gpio_v2_line_request) > 0 && sizeof(i2c_rdwr_ioctl_data) > 0) ? 0 : 1; }"
+        ZCU208_LINUX_HEADERS_FOUND
+    )
+    if(NOT ZCU208_LINUX_HEADERS_FOUND)
+        if(ENABLE_PACKAGING)
+            message(STATUS
+                "Disabling ZCU208 support: required I2C and GPIO headers are unavailable.")
+            set(ENABLE_ZCU208 OFF)
+        else()
+            message(FATAL_ERROR
+                "ZCU208 support requires linux/i2c.h, linux/i2c-dev.h and "
+                "linux/gpio.h with the GPIO v2 API (Linux kernel headers 5.10 or newer). "
+                "Source the PetaLinux SDK environment or set CMAKE_SYSROOT.")
+        endif()
+    endif()
+endif()
 
 
 #####################################################################
@@ -3512,6 +3550,7 @@ add_feature_info(ENABLE_AD936X_SDR ENABLE_AD936X_SDR "Enables Ad936x_Custom_Sign
 add_feature_info(ENABLE_FPGA ENABLE_FPGA "Enables building of processing blocks for FPGA offloading.")
 add_feature_info(ENABLE_AD9361 ENABLE_AD9361 "Enables ADRV9361_Z7035_Signal_Source_FPGA and the FMCOMMS5_Signal_Source_FPGA for FPGA SoC devices with the AD9361 chipset. Requires libiio, libad9361-dev, and -DENABLE_FPGA=ON.")
 add_feature_info(ENABLE_MAX2771 ENABLE_MAX2771 "Enables FPGA_MAX2771_EVKIT_Signal_Source for FPGA SoC devices with the with the MAX2771 chipset. Requires the spidev driver and -DENABLE_FPGA=ON.")
+add_feature_info(ENABLE_ZCU208 ENABLE_ZCU208 "Enables ZCU208_Signal_Source_FPGA with an RFSoC device. Requires Linux kernel headers >= 5.10 and -DENABLE_FPGA=ON.")
 add_feature_info(ENABLE_DMA_PROXY ENABLE_DMA_PROXY "Enables DMA_Signal_Source_FPGA for file post-processing in FPGA SoC devices. Requires the DMA Proxy driver and -DENABLE_FPGA=ON.")
 add_feature_info(ENABLE_RAW_UDP ENABLE_RAW_UDP "Enables Custom_UDP_Signal_Source for custom UDP packet sample source. Requires libpcap.")
 add_feature_info(ENABLE_FLEXIBAND ENABLE_FLEXIBAND "Enables Flexiband_Signal_Source for using Teleorbit's Flexiband RF front-end. Requires gr-teleorbit.")

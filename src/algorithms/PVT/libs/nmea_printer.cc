@@ -81,13 +81,13 @@ void predict_gsv_angles(const Rtklib_Solver& solver, std::vector<ssat_t>& satell
         }
     int week;
     time2gpst(sol.time, &week);
-    std::array<double, 3> pos{};
+    std::array<double, 3> pos{{}};
     ecef2pos(sol.rr, pos.data());
 
     // Prefer the directions from the solver, then the closest fresh
     // ephemeris, then an almanac. Keep below-horizon results as well so
     // that an older orbit cannot put the same satellite back in view.
-    std::array<double, MAXSAT> best_age{};
+    std::array<double, MAXSAT> best_age{{}};
     for (int i = 0; i < MAXSAT; i++)
         {
             const auto& sat = satellites[i];
@@ -99,7 +99,7 @@ void predict_gsv_angles(const Rtklib_Solver& solver, std::vector<ssat_t>& satell
         }
 
     const auto set_angles = [&](int sat, double age, const std::array<double, 3>& position) {
-        std::array<double, 3> direction{};
+        std::array<double, 3> direction{{}};
         const double range = geodist(position.data(), sol.rr, direction.data());
         if (std::isfinite(range) && range > 0.0)
             {
@@ -114,7 +114,7 @@ void predict_gsv_angles(const Rtklib_Solver& solver, std::vector<ssat_t>& satell
             {
                 return;
             }
-        std::array<double, 3> position{};
+        std::array<double, 3> position{{}};
         double clock_bias;
         double variance;
         eph2pos(sol.time, &eph, position.data(), &clock_bias, &variance);
@@ -187,7 +187,7 @@ void predict_gsv_angles(const Rtklib_Solver& solver, std::vector<ssat_t>& satell
             const double age = std::abs(timediff(sol.time, eph.toe));
             if (eph.sat > 0 && age <= MAXDTOE_GLO && age < best_age[eph.sat - 1])
                 {
-                    std::array<double, 3> position{};
+                    std::array<double, 3> position{{}};
                     double clock_bias;
                     double variance;
                     geph2pos(sol.time, &eph, position.data(), &clock_bias, &variance);
@@ -205,7 +205,7 @@ void predict_gsv_angles(const Rtklib_Solver& solver, std::vector<ssat_t>& satell
             const double age = std::abs(timediff(sol.time, eph.t0));
             if (age <= MAXDTOE_SBS && age < best_age[eph.sat - 1])
                 {
-                    std::array<double, 3> position{};
+                    std::array<double, 3> position{{}};
                     double clock_bias;
                     double variance;
                     seph2pos(sol.time, &eph, position.data(), &clock_bias, &variance);
@@ -223,7 +223,7 @@ void predict_gsv_angles(const Rtklib_Solver& solver, std::vector<ssat_t>& satell
             {
                 return;
             }
-        std::array<double, 3> position{};
+        std::array<double, 3> position{{}};
         double clock_bias;
         alm2pos(sol.time, &alm, position.data(), &clock_bias);
         set_angles(alm.sat, age, position);
@@ -247,7 +247,7 @@ void predict_gsv_angles(const Rtklib_Solver& solver, std::vector<ssat_t>& satell
             const int sat = satno(SYS_GLO, static_cast<int>(alm.PRN));
             const auto toa = glonass_almanac_epoch(alm);
             const double age = std::abs(timediff(sol.time, toa));
-            std::array<double, 3> position{};
+            std::array<double, 3> position{{}};
             if (sat > 0 && std::isinf(best_age[sat - 1]) && toa.time != 0 && age <= max_almanac_age_s &&
                 alm.satellite_position(timediff(gpst2utc(sol.time), gpst2utc(toa)), position))
                 {
@@ -600,7 +600,7 @@ std::string Nmea_Printer::get_GPRMC() const
 {
     // Sample -> $GPRMC,161229.487,A,3723.2475,N,12158.3416,W,0.13,309.62,120598,*10
     std::stringstream sentence_str;
-    std::array<unsigned char, 1024> buff{};
+    std::array<unsigned char, 1024> buff{{}};
     outnmea_rmc(buff.data(), &d_PVT_data->pvt_sol);
     sentence_str << buff.data();
     return sentence_str.str();
@@ -612,7 +612,7 @@ std::string Nmea_Printer::get_GPGSA() const
     // $GPGSA,A,3,07,02,26,27,09,04,15, , , , , ,1.8,1.0,1.5*33
     // GSA-GNSS DOP and Active Satellites
     std::stringstream sentence_str;
-    std::array<unsigned char, 1024> buff{};
+    std::array<unsigned char, 1024> buff{{}};
     outnmea_gsa(buff.data(), &d_PVT_data->pvt_sol, d_PVT_data->pvt_ssat.data());
     sentence_str << buff.data();
     return sentence_str.str();
@@ -652,7 +652,7 @@ std::string Nmea_Printer::get_GPGSV(const Rtklib_Solver* const pvt_data, const s
 std::string Nmea_Printer::get_GPGGA() const
 {
     std::stringstream sentence_str;
-    std::array<unsigned char, 1024> buff{};
+    std::array<unsigned char, 1024> buff{{}};
     outnmea_gga(buff.data(), &d_PVT_data->pvt_sol);
     sentence_str << buff.data();
     return sentence_str.str();
@@ -663,7 +663,7 @@ std::string Nmea_Printer::get_GPGGA() const
 std::string Nmea_Printer::get_GPGGA(const Rtklib_Solver* const pvt_data) const
 {
     std::stringstream sentence_str;
-    std::array<unsigned char, 1024> buff{};
+    std::array<unsigned char, 1024> buff{{}};
     outnmea_gga(buff.data(), &pvt_data->pvt_sol);
     sentence_str << buff.data();
     return sentence_str.str();
@@ -673,7 +673,7 @@ std::string Nmea_Printer::get_GPGGA(const Rtklib_Solver* const pvt_data) const
 std::string Nmea_Printer::get_GPGSA(const Rtklib_Solver* const pvt_data) const
 {
     std::stringstream sentence_str;
-    std::array<unsigned char, 1024> buff{};
+    std::array<unsigned char, 1024> buff{{}};
     outnmea_gsa(buff.data(), &pvt_data->pvt_sol, pvt_data->pvt_ssat.data());
     sentence_str << buff.data();
     return sentence_str.str();

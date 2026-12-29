@@ -60,6 +60,7 @@ set(SYSTEM_PARAMETERS_HEADERS
     gps_acq_assist.h
     agnss_ref_time.h
     agnss_ref_location.h
+    coarse_time_reference.h
     galileo_utc_model.h
     galileo_ephemeris.h
     galileo_almanac.h

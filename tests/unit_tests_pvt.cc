@@ -24,6 +24,7 @@
 #if !UNIT_TESTING_MINIMAL
 
 #include "unit-tests/signal-processing-blocks/pvt/bds_tgd_iono_test.cc"
+#include "unit-tests/signal-processing-blocks/pvt/coarse_time_navigation_test.cc"
 #include "unit-tests/signal-processing-blocks/pvt/galileo_e1_bgd_test.cc"
 #include "unit-tests/signal-processing-blocks/pvt/galileo_has_corrections_test.cc"
 #include "unit-tests/signal-processing-blocks/pvt/galileo_nav_fallback_test.cc"

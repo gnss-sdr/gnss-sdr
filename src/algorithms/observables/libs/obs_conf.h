@@ -43,6 +43,7 @@ public:
     bool dump_mat{false};
     bool enable_E6{true};
     bool enable_monitor{false};
+    bool enable_coarse_time{false};
 };
 
 /** \} */

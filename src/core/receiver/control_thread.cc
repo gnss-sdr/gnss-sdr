@@ -527,6 +527,7 @@ int ControlThread::run()
 
     // Assistance messages require the running flowgraph.
     assist_GNSS();
+    flowgraph_->SendCoarseTimeReference();
     // assist_GNSS() classifies the AGNSS reference; event_dispatcher() handles
     // later updates and restarts idle acquisition.
     // Start the keyboard listener.
@@ -1032,6 +1033,8 @@ void ControlThread::request_supl_lpp_assistance()
     client.nr_arfcn = configuration_->property("GNSS-SDR.SUPL_NR_ARFCN", 0);
 
     LOG(INFO) << "SUPL: asking " << client.server_name << ':' << client.server_port << " for assistance data";
+    // The server time refers to its answer, shortly after the request
+    const auto request_time = std::chrono::steady_clock::now();
     if (client.get_assistance(supl_mcc_, supl_mns_, supl_lac_, supl_ci_) != 0)
         {
             LOG(WARNING) << "SUPL: the request failed. Reading assistance data from local XML files";
@@ -1136,6 +1139,9 @@ void ControlThread::request_supl_lpp_assistance()
             const std::shared_ptr<Agnss_Ref_Time> tmp_obj = std::make_shared<Agnss_Ref_Time>(agnss_ref_time_);
             flowgraph_->send_telemetry_msg(pmt::make_any(tmp_obj));
         }
+    // The server time refers to now: only a live answer anchors the search, not the XML files
+    const double answer_age_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - request_time).count();
+    flowgraph_->SetAgnssVisibilityReference(client.gps_ref_loc, agnss_uncertainty_code_to_m(client.gps_ref_loc.uncertainty), client.gps_time, answer_age_s);
     // QZSS satellites share the map of GPS, from PRN 193
     const auto qzss_ephemerides = static_cast<size_t>(std::distance(client.gps_ephemeris_map.lower_bound(MINPRNQZS), client.gps_ephemeris_map.end()));
     LOG(INFO) << "SUPL: received " << client.gps_ephemeris_map.size() - qzss_ephemerides << " GPS, "

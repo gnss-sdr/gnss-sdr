@@ -19,6 +19,7 @@
 #define GNSS_SDR_AGNSS_REF_LOCATION_H
 
 #include <boost/serialization/nvp.hpp>
+#include <cmath>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -99,6 +100,21 @@ inline Agnss_Ref_Location parse_agnss_ref_location(const std::string& ref_locati
                 }
         }
     return result;
+}
+
+
+/*!
+ * \brief Radius in meters of an uncertainty code K of 3GPP TS 23.032 clause
+ * 6.2, r = 10 * (1.1^K - 1), as servers fill Agnss_Ref_Location::uncertainty.
+ * Returns infinity for a code outside 0..127.
+ */
+inline double agnss_uncertainty_code_to_m(double k)
+{
+    if (!std::isfinite(k) || k < 0.0 || k > 127.0)
+        {
+            return HUGE_VAL;
+        }
+    return 10.0 * (std::pow(1.1, std::floor(k)) - 1.0);
 }
 
 

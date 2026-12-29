@@ -17,6 +17,8 @@
 #ifndef GNSS_SDR_RTKLIB_PVT_GS_H
 #define GNSS_SDR_RTKLIB_PVT_GS_H
 
+#include "coarse_time_navigation.h"
+#include "coarse_time_reference.h"
 #include "deterministic_clock.h"
 #include "gnss_block_interface.h"
 #include "gnss_sdr_make_unique.h"
@@ -244,6 +246,12 @@ private:
     std::vector<std::string> split_string(const std::string& s, char delim) const;
 
     bool send_ttff_msg(double ttff) const;
+
+    // Position fix from the code epochs of the GPS L1 C/A channels of an
+    // epoch, while no channel has decoded its time of week
+    void try_coarse_time_fix(const Gnss_Synchro** in, int32_t epoch);
+    // How far the last of those fixes was from the solution of this epoch
+    std::string compare_with_coarse_time_fix() const;
     bool save_gnss_synchro_map_xml(const std::string& file_name);  // debug helper function
     bool load_gnss_synchro_map_xml(const std::string& file_name);  // debug helper function
 
@@ -342,6 +350,9 @@ private:
 
     std::queue<GnssTime> d_TimeChannelTagTimestamps;
 
+    // A priori position and time of the receiver, sent by the flowgraph
+    Coarse_Time_Reference d_coarse_time_reference;
+
     boost::posix_time::time_duration d_utc_diff_time;
     const std::unique_ptr<Geohash> d_geohash;
 
@@ -378,6 +389,7 @@ private:
     const size_t d_beidou_cnav1_page_data_sptr_type_hash_code;
     const size_t d_sbas_raw_message_sptr_type_hash_code;
     const size_t d_galileo_has_data_sptr_type_hash_code;
+    const size_t d_coarse_time_reference_sptr_type_hash_code;
 
     const double d_rinex_version;
     double d_rx_time;
@@ -444,6 +456,12 @@ private:
     std::vector<StampedTelemetry> d_det_telemetry;
     uint64_t d_det_epoch_sample{NO_SAMPLE_STAMP};
     bool d_deterministic{false};
+
+    Coarse_Time_Conf d_coarse_time_conf;
+    Coarse_Time_Solution d_coarse_time_fix;  // the last one
+    uint64_t d_coarse_time_next_sample{0};   // no attempt before this sample
+    uint32_t d_coarse_time_reported{0};      // outcomes already logged, one bit each
+    bool d_coarse_time_navigation{false};
 };
 
 

@@ -244,21 +244,21 @@ MultichannelFileSignalSource::MultichannelFileSignalSource(const ConfigurationIn
                 }
             const auto samples_available_to_process = output_samples - safety_margin_samples;
             const auto items_available_to_process = samples_available_to_process * items_per_sample;
-            if (items_to_process == 0)
+            if (samples == 0)
                 {
-                    items_to_process = items_available_to_process;
                     samples = samples_available_to_process;
+                    items_to_process = items_available_to_process;
                 }
-            else if (items_to_process > items_available_to_process)
+            else if (samples > samples_available_to_process)
                 {
                     LOG(WARNING) << role << ".samples=" << samples << " goes beyond the synchronized end of input files. Processing "
                                  << samples_available_to_process << " samples.";
-                    items_to_process = items_available_to_process;
                     samples = samples_available_to_process;
+                    items_to_process = items_available_to_process;
                 }
         }
 
-    if (items_to_process == 0)
+    if (samples == 0)
         {
             throw std::runtime_error("File does not contain enough samples to process.");
         }

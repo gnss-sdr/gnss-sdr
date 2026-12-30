@@ -55,10 +55,12 @@ MultichannelFileSignalSource::MultichannelFileSignalSource(const ConfigurationIn
     sampling_frequency_ = configuration->property(role + ".sampling_frequency"s, static_cast<int64_t>(0));
     n_channels_ = configuration->property(role + ".total_channels"s, 1);
 
+    std::vector<int64_t> sampling_frequency_vec;
+    sampling_frequency_vec.reserve(n_channels_);
     for (int32_t n = 0; n < n_channels_; n++)
         {
             filename_vec_.push_back(configuration->property(role + ".filename" + std::to_string(n), default_filename));
-            sampling_frequency_vec_.push_back(configuration->property(role + ".sampling_frequency" + std::to_string(n), sampling_frequency_));
+            sampling_frequency_vec.push_back(configuration->property(role + ".sampling_frequency" + std::to_string(n), sampling_frequency_));
         }
 
     item_type_ = configuration->property(role + ".item_type", default_item_type);
@@ -105,7 +107,7 @@ MultichannelFileSignalSource::MultichannelFileSignalSource(const ConfigurationIn
 
     for (int32_t n = 0; n < n_channels_; n++)
         {
-            const auto input_sampling_frequency = sampling_frequency_vec_.at(n);
+            const auto input_sampling_frequency = sampling_frequency_vec.at(n);
             if (input_sampling_frequency <= 0)
                 {
                     throw std::invalid_argument("SignalSource.sampling_frequency" + std::to_string(n) + " must be greater than zero.");
@@ -142,6 +144,8 @@ MultichannelFileSignalSource::MultichannelFileSignalSource(const ConfigurationIn
                 }
         }
 
+    std::vector<int64_t> items_to_skip_vec;
+    items_to_skip_vec.reserve(n_channels_);
     try
         {
             for (int32_t n = 0; n < n_channels_; n++)
@@ -151,7 +155,7 @@ MultichannelFileSignalSource::MultichannelFileSignalSource(const ConfigurationIn
                     int64_t samples_to_skip = 0;
                     if (seconds_to_skip > 0)
                         {
-                            samples_to_skip = static_cast<int64_t>(seconds_to_skip * sampling_frequency_vec_.at(n));
+                            samples_to_skip = static_cast<int64_t>(seconds_to_skip * sampling_frequency_vec.at(n));
                         }
                     if (header_size > 0)
                         {
@@ -159,7 +163,7 @@ MultichannelFileSignalSource::MultichannelFileSignalSource(const ConfigurationIn
                         }
 
                     const int64_t items_to_skip = samples_to_skip * items_per_sample;
-                    items_to_skip_vec_.push_back(items_to_skip);
+                    items_to_skip_vec.push_back(items_to_skip);
 
                     if (samples_to_skip > 0)
                         {
@@ -226,13 +230,13 @@ MultichannelFileSignalSource::MultichannelFileSignalSource(const ConfigurationIn
 
                     const auto file_size = file.tellg();
                     const auto items_in_file = static_cast<int64_t>(file_size) / static_cast<int64_t>(item_size_);
-                    const auto items_after_skip = items_in_file - items_to_skip_vec_.at(n);
+                    const auto items_after_skip = items_in_file - items_to_skip_vec.at(n);
                     if (items_after_skip <= 0)
                         {
                             throw std::runtime_error("File " + filename_vec_.at(n) + " does not contain enough samples to process.");
                         }
                     shortest_duration_s = std::min(shortest_duration_s,
-                        static_cast<double>(items_after_skip) / (static_cast<double>(items_per_sample) * static_cast<double>(sampling_frequency_vec_.at(n))));
+                        static_cast<double>(items_after_skip) / (static_cast<double>(items_per_sample) * static_cast<double>(sampling_frequency_vec.at(n))));
                     std::cout << "Input file #" << n << " contains " << (items_in_file / items_per_sample) << " samples (" << file_size << " bytes).\n";
                 }
 

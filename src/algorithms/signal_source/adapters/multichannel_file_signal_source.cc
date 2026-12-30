@@ -17,15 +17,20 @@
 
 #include "multichannel_file_signal_source.h"
 #include "configuration_interface.h"
+#include "direct_resampler_conditioner_cb.h"
+#include "direct_resampler_conditioner_cc.h"
+#include "direct_resampler_conditioner_cs.h"
 #include "gnss_sdr_flags.h"
 #include "gnss_sdr_string_literals.h"
 #include "gnss_sdr_valve.h"
+#include <gnuradio/blocks/stream_to_vector.h>
+#include <gnuradio/blocks/vector_to_stream.h>
 #include <algorithm>
 #include <exception>
 #include <fstream>
-#include <iomanip>
 #include <iostream>  // for std::cerr
-#include <utility>
+#include <limits>
+#include <stdexcept>
 
 #if USE_GLOG_AND_GFLAGS
 #include <glog/logging.h>
@@ -46,13 +51,14 @@ MultichannelFileSignalSource::MultichannelFileSignalSource(const ConfigurationIn
     const std::string default_dump_filename("./my_capture.dat"s);
 
     const double default_seconds_to_skip = 0.0;
-    samples_ = configuration->property(role + ".samples"s, static_cast<uint64_t>(0));
+    uint64_t samples = configuration->property(role + ".samples"s, static_cast<uint64_t>(0));
     sampling_frequency_ = configuration->property(role + ".sampling_frequency"s, static_cast<int64_t>(0));
     n_channels_ = configuration->property(role + ".total_channels"s, 1);
 
     for (int32_t n = 0; n < n_channels_; n++)
         {
             filename_vec_.push_back(configuration->property(role + ".filename" + std::to_string(n), default_filename));
+            sampling_frequency_vec_.push_back(configuration->property(role + ".sampling_frequency" + std::to_string(n), sampling_frequency_));
         }
 
     item_type_ = configuration->property(role + ".item_type", default_item_type);
@@ -60,10 +66,10 @@ MultichannelFileSignalSource::MultichannelFileSignalSource(const ConfigurationIn
     enable_throttle_control_ = configuration->property(role + ".enable_throttle_control", false);
 
     const double seconds_to_skip = configuration->property(role + ".seconds_to_skip", default_seconds_to_skip);
-    size_t header_size = configuration->property(role + ".header_size", 0);
-    int64_t samples_to_skip = 0;
+    const size_t header_size = configuration->property(role + ".header_size", 0);
 
-    bool is_complex = false;
+    // Note: an "item" is the GNU radio stream unit, a "sample" can occupy one or two "items"
+    uint64_t items_per_sample = 1U;
 
     if (item_type_ == "gr_complex")
         {
@@ -80,7 +86,7 @@ MultichannelFileSignalSource::MultichannelFileSignalSource(const ConfigurationIn
     else if (item_type_ == "ishort")
         {
             item_size_ = sizeof(int16_t);
-            is_complex = true;
+            items_per_sample = 2;
         }
     else if (item_type_ == "byte")
         {
@@ -89,40 +95,78 @@ MultichannelFileSignalSource::MultichannelFileSignalSource(const ConfigurationIn
     else if (item_type_ == "ibyte")
         {
             item_size_ = sizeof(int8_t);
-            is_complex = true;
+            items_per_sample = 2;
         }
     else
         {
-            LOG(WARNING) << item_type_
-                         << " unrecognized item type. Using gr_complex.";
+            LOG(WARNING) << item_type_ << " unrecognized item type. Using gr_complex.";
             item_size_ = sizeof(gr_complex);
         }
+
+    for (int32_t n = 0; n < n_channels_; n++)
+        {
+            const auto input_sampling_frequency = sampling_frequency_vec_.at(n);
+            if (input_sampling_frequency <= 0)
+                {
+                    throw std::invalid_argument("SignalSource.sampling_frequency" + std::to_string(n) + " must be greater than zero.");
+                }
+            const bool resample_file = input_sampling_frequency != sampling_frequency_;
+            resample_file_vec_.push_back(resample_file);
+            if (!resample_file)
+                {
+                    stream_to_vector_vec_.emplace_back();
+                    resampler_vec_.emplace_back();
+                    vector_to_stream_vec_.emplace_back();
+                }
+            else if (item_type_ == "gr_complex")
+                {
+                    stream_to_vector_vec_.emplace_back();
+                    resampler_vec_.push_back(direct_resampler_make_conditioner_cc(input_sampling_frequency, sampling_frequency_));
+                    vector_to_stream_vec_.emplace_back();
+                }
+            else if (item_type_ == "ishort")
+                {
+                    stream_to_vector_vec_.push_back(gr::blocks::stream_to_vector::make(item_size_, 2));
+                    resampler_vec_.push_back(direct_resampler_make_conditioner_cs(input_sampling_frequency, sampling_frequency_));
+                    vector_to_stream_vec_.push_back(gr::blocks::vector_to_stream::make(item_size_, 2));
+                }
+            else if (item_type_ == "ibyte")
+                {
+                    stream_to_vector_vec_.push_back(gr::blocks::stream_to_vector::make(item_size_, 2));
+                    resampler_vec_.push_back(direct_resampler_make_conditioner_cb(input_sampling_frequency, sampling_frequency_));
+                    vector_to_stream_vec_.push_back(gr::blocks::vector_to_stream::make(item_size_, 2));
+                }
+            else
+                {
+                    throw std::invalid_argument("Per-file resampling requires gr_complex, ishort, or ibyte input samples.");
+                }
+        }
+
     try
         {
             for (int32_t n = 0; n < n_channels_; n++)
                 {
                     file_source_vec_.push_back(gr::blocks::file_source::make(item_size_, filename_vec_.at(n).c_str(), repeat_));
 
+                    int64_t samples_to_skip = 0;
                     if (seconds_to_skip > 0)
                         {
-                            samples_to_skip = static_cast<int64_t>(seconds_to_skip * sampling_frequency_);
-
-                            if (is_complex)
-                                {
-                                    samples_to_skip *= 2;
-                                }
+                            samples_to_skip = static_cast<int64_t>(seconds_to_skip * sampling_frequency_vec_.at(n));
                         }
                     if (header_size > 0)
                         {
-                            samples_to_skip += header_size;
+                            samples_to_skip += header_size;  // Header size is in number of samples
                         }
+
+                    const int64_t items_to_skip = samples_to_skip * items_per_sample;
+                    items_to_skip_vec_.push_back(items_to_skip);
 
                     if (samples_to_skip > 0)
                         {
                             LOG(INFO) << "Skipping " << samples_to_skip << " samples of the input file #" << n;
-                            if (!file_source_vec_.back()->seek(samples_to_skip, SEEK_SET))
+                            if (!file_source_vec_.back()->seek(items_to_skip, SEEK_SET))
                                 {
-                                    LOG(INFO) << "Error skipping bytes!";
+                                    LOG(ERROR) << "Unable to skip " << items_to_skip << " items in input file #" << n;
                                 }
                         }
                 }
@@ -154,73 +198,80 @@ MultichannelFileSignalSource::MultichannelFileSignalSource(const ConfigurationIn
             throw(e);
         }
 
+
+    const double items_per_second = static_cast<double>(sampling_frequency_) * static_cast<double>(items_per_sample);
+
+    if (samples > std::numeric_limits<uint64_t>::max() / items_per_sample)
+        {
+            throw std::invalid_argument(role + ".samples is too large.");
+        }
+    uint64_t items_to_process = samples * items_per_sample;
+
     // todo from here.... add mux demux also
-    if (samples_ == 0 || !repeat_)  // read all file, or do not go beyond its end
+    if (samples == 0 || !repeat_)  // read all file, or do not go beyond its end
         {
             /*!
              * BUG workaround: The GNU Radio file source does not stop the receiver after reaching the End of File.
              * A possible solution is to compute the file length in samples using file size, excluding the last 100 milliseconds, and enable always the
              * valve block
              */
-            std::ifstream file(filename_vec_.at(0).c_str(), std::ios::in | std::ios::binary | std::ios::ate);
-            std::ifstream::pos_type size;
-
-            if (file.is_open())
+            double shortest_duration_s = std::numeric_limits<double>::infinity();
+            for (int32_t n = 0; n < n_channels_; n++)
                 {
-                    size = file.tellg();
-                    DLOG(INFO) << "Total samples in the file= " << floor(static_cast<double>(size) / static_cast<double>(item_size()));
-                }
-            else
-                {
-                    std::cout << "file_signal_source: Unable to open the samples file " << filename_vec_.at(0).c_str() << '\n';
-                    LOG(ERROR) << "file_signal_source: Unable to open the samples file " << filename_vec_.at(0).c_str();
-                }
-            if (samples_ == 0)
-                {
-                    std::streamsize ss = std::cout.precision();
-                    std::cout << std::setprecision(16);
-                    std::cout << "Processing file " << filename_vec_.at(0) << ", which contains " << static_cast<double>(size) << " [bytes]\n";
-                    std::cout.precision(ss);
-                }
-
-            if (size > 0)
-                {
-                    int64_t bytes_to_skip = samples_to_skip * item_size_;
-                    int64_t bytes_to_process = static_cast<int64_t>(size) - bytes_to_skip;
-                    const double samples_available = floor(static_cast<double>(bytes_to_process) / static_cast<double>(item_size()) - ceil(0.002 * static_cast<double>(sampling_frequency_)));  // all the samples available in the file excluding at least the last 1 ms
-                    if (samples_ == 0)
+                    std::ifstream file(filename_vec_.at(n).c_str(), std::ios::in | std::ios::binary | std::ios::ate);
+                    if (!file.is_open())
                         {
-                            samples_ = static_cast<uint64_t>(std::max(samples_available, 0.0));  // nothing if the file is shorter than the tail
+                            throw std::runtime_error("multichannel_file_signal_source: Unable to open the samples file " + filename_vec_.at(n));
                         }
-                    else if (static_cast<double>(samples_) > samples_available)
+
+                    const auto file_size = file.tellg();
+                    const auto items_in_file = static_cast<int64_t>(file_size) / static_cast<int64_t>(item_size_);
+                    const auto items_after_skip = items_in_file - items_to_skip_vec_.at(n);
+                    if (items_after_skip <= 0)
                         {
-                            const auto samples_to_process = static_cast<uint64_t>(std::max(samples_available, 0.0));
-                            LOG(WARNING) << role << ".samples=" << samples_ << " goes beyond the end of file " << filename_vec_.at(0)
-                                         << ". Processing " << samples_to_process << " samples.";
-                            samples_ = samples_to_process;
+                            throw std::runtime_error("File " + filename_vec_.at(n) + " does not contain enough samples to process.");
                         }
+                    shortest_duration_s = std::min(shortest_duration_s,
+                        static_cast<double>(items_after_skip) / (static_cast<double>(items_per_sample) * static_cast<double>(sampling_frequency_vec_.at(n))));
+                    std::cout << "Input file #" << n << " contains " << items_in_file << " samples (" << file_size << " bytes).\n";
+                }
+
+            const auto output_samples = static_cast<uint64_t>(std::floor(shortest_duration_s * static_cast<double>(sampling_frequency_)));
+            const auto safety_margin_samples = static_cast<uint64_t>(std::ceil(0.002 * static_cast<double>(sampling_frequency_)));
+            if (output_samples <= safety_margin_samples)
+                {
+                    throw std::runtime_error("Files do not contain enough samples to process.");
+                }
+            const auto samples_available_to_process = output_samples - safety_margin_samples;
+            const auto items_available_to_process = samples_available_to_process * items_per_sample;
+            if (items_to_process == 0)
+                {
+                    items_to_process = items_available_to_process;
+                    samples = samples_available_to_process;
+                }
+            else if (items_to_process > items_available_to_process)
+                {
+                    LOG(WARNING) << role << ".samples=" << samples << " goes beyond the synchronized end of input files. Processing "
+                                 << samples_available_to_process << " samples.";
+                    items_to_process = items_available_to_process;
+                    samples = samples_available_to_process;
                 }
         }
 
-    CHECK(samples_ > 0) << "File does not contain enough samples to process.";
-    double signal_duration_s = static_cast<double>(samples_) * (1 / static_cast<double>(sampling_frequency_));
-
-    if (is_complex)
+    if (items_to_process == 0)
         {
-            signal_duration_s /= 2.0;
+            throw std::runtime_error("File does not contain enough samples to process.");
         }
+    const auto signal_duration_s = static_cast<double>(samples) * (1.0 / static_cast<double>(sampling_frequency_));
 
-    DLOG(INFO) << "Total number samples to be processed= " << samples_ << " GNSS signal duration= " << signal_duration_s << " [s]";
+    DLOG(INFO) << "Total number samples to be processed= " << samples << " GNSS signal duration= " << signal_duration_s << " [s]";
     std::cout << "GNSS signal recorded time to be processed: " << signal_duration_s << " [s]\n";
 
-    valve_ = gnss_sdr_make_valve(item_size_, samples_, queue, true, n_channels_);
+    valve_ = gnss_sdr_make_valve(item_size_, items_to_process, queue, true, n_channels_);
     DLOG(INFO) << "valve(" << valve_->unique_id() << ")";
 
     if (enable_throttle_control_)
         {
-            // The throttle counts file items: interleaved item types (ishort,
-            // ibyte) carry two items per complex sample.
-            const double items_per_second = static_cast<double>(sampling_frequency_) * (is_complex ? 2.0 : 1.0);
             for (int32_t n = 0; n < n_channels_; n++)
                 {
                     throttle_vec_.push_back(gr::blocks::throttle::make(item_size_, items_per_second));
@@ -232,7 +283,7 @@ MultichannelFileSignalSource::MultichannelFileSignalSource(const ConfigurationIn
             LOG(INFO) << "Multichanne File source filename #" << n << filename_vec_.at(n);
         }
 
-    DLOG(INFO) << "Samples " << samples_;
+    DLOG(INFO) << "Samples " << samples;
     DLOG(INFO) << "Sampling frequency " << sampling_frequency_;
     DLOG(INFO) << "Item type " << item_type_;
     DLOG(INFO) << "Item size " << item_size_;
@@ -251,22 +302,43 @@ MultichannelFileSignalSource::MultichannelFileSignalSource(const ConfigurationIn
 
 void MultichannelFileSignalSource::connect(gr::top_block_sptr top_block)
 {
-    if (enable_throttle_control_ == true)
+    const auto connect_file_to_output = [&](int32_t channel, gr::basic_block_sptr output_block, int output_port) {
+        if (resample_file_vec_.at(channel))
+            {
+                if (stream_to_vector_vec_.at(channel))
+                    {
+                        top_block->connect(file_source_vec_.at(channel), 0, stream_to_vector_vec_.at(channel), 0);
+                        top_block->connect(stream_to_vector_vec_.at(channel), 0, resampler_vec_.at(channel), 0);
+                        top_block->connect(resampler_vec_.at(channel), 0, vector_to_stream_vec_.at(channel), 0);
+                        top_block->connect(vector_to_stream_vec_.at(channel), 0, output_block, output_port);
+                    }
+                else
+                    {
+                        top_block->connect(file_source_vec_.at(channel), 0, resampler_vec_.at(channel), 0);
+                        top_block->connect(resampler_vec_.at(channel), 0, output_block, output_port);
+                    }
+            }
+        else
+            {
+                top_block->connect(file_source_vec_.at(channel), 0, output_block, output_port);
+            }
+    };
+
+    if (enable_throttle_control_)
         {
             for (int32_t n = 0; n < n_channels_; n++)
                 {
-                    top_block->connect(file_source_vec_.at(n), 0, throttle_vec_.at(n), 0);
-                    DLOG(INFO) << "connected file_source #" << n << " to throttle";
+                    connect_file_to_output(n, throttle_vec_.at(n), 0);
                     top_block->connect(throttle_vec_.at(n), 0, valve_, n);
-                    DLOG(INFO) << "connected throttle #" << n << " to valve_";
+                    DLOG(INFO) << "connected file_source #" << n << " to throttle and valve";
                 }
         }
     else
         {
             for (int32_t n = 0; n < n_channels_; n++)
                 {
-                    top_block->connect(file_source_vec_.at(n), 0, valve_, n);
-                    DLOG(INFO) << "connected file_source #" << n << " to valve_";
+                    connect_file_to_output(n, valve_, n);
+                    DLOG(INFO) << "connected file_source #" << n << " to valve";
                 }
         }
 }
@@ -274,22 +346,43 @@ void MultichannelFileSignalSource::connect(gr::top_block_sptr top_block)
 
 void MultichannelFileSignalSource::disconnect(gr::top_block_sptr top_block)
 {
-    if (enable_throttle_control_ == true)
+    const auto disconnect_file_from_output = [&](int32_t channel, gr::basic_block_sptr output_block, int output_port) {
+        if (resample_file_vec_.at(channel))
+            {
+                if (stream_to_vector_vec_.at(channel))
+                    {
+                        top_block->disconnect(vector_to_stream_vec_.at(channel), 0, output_block, output_port);
+                        top_block->disconnect(resampler_vec_.at(channel), 0, vector_to_stream_vec_.at(channel), 0);
+                        top_block->disconnect(stream_to_vector_vec_.at(channel), 0, resampler_vec_.at(channel), 0);
+                        top_block->disconnect(file_source_vec_.at(channel), 0, stream_to_vector_vec_.at(channel), 0);
+                    }
+                else
+                    {
+                        top_block->disconnect(resampler_vec_.at(channel), 0, output_block, output_port);
+                        top_block->disconnect(file_source_vec_.at(channel), 0, resampler_vec_.at(channel), 0);
+                    }
+            }
+        else
+            {
+                top_block->disconnect(file_source_vec_.at(channel), 0, output_block, output_port);
+            }
+    };
+
+    if (enable_throttle_control_)
         {
             for (int32_t n = 0; n < n_channels_; n++)
                 {
-                    top_block->disconnect(file_source_vec_.at(n), 0, throttle_vec_.at(n), 0);
-                    DLOG(INFO) << "disconnected file_source #" << n << " to throttle";
                     top_block->disconnect(throttle_vec_.at(n), 0, valve_, n);
-                    DLOG(INFO) << "disconnected throttle #" << n << " to valve_";
+                    disconnect_file_from_output(n, throttle_vec_.at(n), 0);
+                    DLOG(INFO) << "disconnected file_source #" << n << " from throttle and valve";
                 }
         }
     else
         {
             for (int32_t n = 0; n < n_channels_; n++)
                 {
-                    top_block->disconnect(file_source_vec_.at(n), 0, valve_, n);
-                    DLOG(INFO) << "disconnected file_source #" << n << " to valve_";
+                    disconnect_file_from_output(n, valve_, n);
+                    DLOG(INFO) << "disconnected file_source #" << n << " from valve";
                 }
         }
 }

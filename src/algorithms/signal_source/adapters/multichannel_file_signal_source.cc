@@ -233,7 +233,7 @@ MultichannelFileSignalSource::MultichannelFileSignalSource(const ConfigurationIn
                         }
                     shortest_duration_s = std::min(shortest_duration_s,
                         static_cast<double>(items_after_skip) / (static_cast<double>(items_per_sample) * static_cast<double>(sampling_frequency_vec_.at(n))));
-                    std::cout << "Input file #" << n << " contains " << items_in_file << " samples (" << file_size << " bytes).\n";
+                    std::cout << "Input file #" << n << " contains " << (items_in_file / items_per_sample) << " samples (" << file_size << " bytes).\n";
                 }
 
             const auto output_samples = static_cast<uint64_t>(std::floor(shortest_duration_s * static_cast<double>(sampling_frequency_)));

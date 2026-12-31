@@ -817,6 +817,122 @@ TEST_F(SatelliteVisibilityTest, LearnsTheOscillatorOffsetBeforeTheFix)
 }
 
 
+TEST_F(SatelliteVisibilityTest, LearnsTheOscillatorOffsetFromSatellitesNotChannels)
+{
+    configuration->set_property("GNSS-SDR.doppler_prediction_before_fix", "true");
+    configuration->set_property("GNSS-SDR.clock_frequency_max_error_ppm", "5.0");
+    configuration->set_property("GNSS-SDR.receiver_max_velocity_m_s", "0");
+    SetConstellationData(100000);
+    Monitor_Pvt no_fix = fix;
+    no_fix.RX_time = -1.0;
+    const auto server_time = ServerTime(static_cast<int>(fix.week), fix.RX_time);
+    const Gnss_Satellite g1("GPS", 1);
+    const Gnss_Satellite g2("GPS", 2);
+    const Gnss_Satellite e1("Galileo", 1);
+
+    SatelliteVisibility unaware(configuration);
+    unaware.SetAgnssReference(ServerLocation(0.0, 0.0), 0.0, server_time, 0.0);
+    unaware.Tick(pvt, no_fix, 0.0);
+    double g1_l1_hz = 0.0;
+    double g1_l5_hz = 0.0;
+    double e1_e1_hz = 0.0;
+    double e1_e5_hz = 0.0;
+    double g2_hz = 0.0;
+    ASSERT_TRUE(unaware.PredictedDopplerHz(pvt, no_fix, 10.0, g1, "1C", g1_l1_hz));
+    ASSERT_TRUE(unaware.PredictedDopplerHz(pvt, no_fix, 10.0, g1, "L5", g1_l5_hz));
+    ASSERT_TRUE(unaware.PredictedDopplerHz(pvt, no_fix, 10.0, e1, "1B", e1_e1_hz));
+    ASSERT_TRUE(unaware.PredictedDopplerHz(pvt, no_fix, 10.0, e1, "5X", e1_e5_hz));
+    ASSERT_TRUE(unaware.PredictedDopplerHz(pvt, no_fix, 10.0, g2, "1C", g2_hz));
+    const double bound_hz = 5.0e-6 * FREQ1;
+    EXPECT_DOUBLE_EQ(bound_hz, unaware.PredictedDopplerUncertaintyHz(no_fix, "1C"));
+
+    // One satellite in two bands, both 4 ppm below their geometric Doppler
+    // (3 ppm of oscillator plus 1 ppm of geometry error): its two channels
+    // always agree, but they are one satellite, which teaches nothing
+    double doppler = 0.0;
+    SatelliteVisibility dual_band(configuration);
+    dual_band.SetAgnssReference(ServerLocation(0.0, 0.0), 0.0, server_time, 0.0);
+    dual_band.Tick(pvt, no_fix, 0.0);
+    EXPECT_FALSE(dual_band.LearnClockOffset(pvt, no_fix, {{0, Tracked('G', 1, "1C", g1_l1_hz - 4.0e-6 * FREQ1, true)}, {1, Tracked('G', 1, "L5", g1_l5_hz - 4.0e-6 * FREQ5, true)}}, 10.0));
+    EXPECT_DOUBLE_EQ(bound_hz, dual_band.PredictedDopplerUncertaintyHz(no_fix, "1C"));
+    ASSERT_TRUE(dual_band.PredictedDopplerHz(pvt, no_fix, 10.0, g2, "1C", doppler));
+    EXPECT_NEAR(g2_hz, doppler, 1e-6);
+
+    // Two satellites in two bands each, 3 ppm off: learned from two satellites
+    SatelliteVisibility two(configuration);
+    two.SetAgnssReference(ServerLocation(0.0, 0.0), 0.0, server_time, 0.0);
+    two.Tick(pvt, no_fix, 0.0);
+    EXPECT_TRUE(two.LearnClockOffset(pvt, no_fix,
+        {{0, Tracked('G', 1, "1C", g1_l1_hz - 3.0e-6 * FREQ1, true)}, {1, Tracked('G', 1, "L5", g1_l5_hz - 3.0e-6 * FREQ5, true)},
+            {2, Tracked('E', 1, "1B", e1_e1_hz - 3.0e-6 * FREQ1, true)}, {3, Tracked('E', 1, "5X", e1_e5_hz - 3.0e-6 * FREQ5, true)}},
+        10.0));
+    ASSERT_TRUE(two.PredictedDopplerHz(pvt, no_fix, 10.0, g2, "1C", doppler));
+    EXPECT_NEAR(g2_hz - 3.0e-6 * FREQ1, doppler, 1e-6);
+    EXPECT_NEAR(0.1e-6 * FREQ1, two.PredictedDopplerUncertaintyHz(no_fix, "1C"), 1e-6);
+}
+
+
+TEST_F(SatelliteVisibilityTest, LearnedOffsetBoundKeepsPositionAndVelocityTerms)
+{
+    configuration->set_property("GNSS-SDR.doppler_prediction_before_fix", "true");
+    configuration->set_property("GNSS-SDR.clock_frequency_max_error_ppm", "5.0");
+    configuration->set_property("GNSS-SDR.receiver_max_velocity_m_s", "10");
+    SetConstellationData(100000);
+    Monitor_Pvt no_fix = fix;
+    no_fix.RX_time = -1.0;
+    const auto server_time = ServerTime(static_cast<int>(fix.week), fix.RX_time);
+    const double velocity_hz = 10.0 / SPEED_OF_LIGHT_M_S * FREQ1;
+    const double position_hz = 4000.0 / 19.1e6 * 10000.0 / SPEED_OF_LIGHT_M_S * FREQ1;
+
+    SatelliteVisibility visibility(configuration);
+    visibility.SetAgnssReference(ServerLocation(0.0, 0.0), 10000.0, server_time, 0.0);
+    visibility.Tick(pvt, no_fix, 0.0);
+    double g1_hz = 0.0;
+    double e1_hz = 0.0;
+    ASSERT_TRUE(visibility.PredictedDopplerHz(pvt, no_fix, 10.0, Gnss_Satellite("GPS", 1), "1C", g1_hz));
+    ASSERT_TRUE(visibility.PredictedDopplerHz(pvt, no_fix, 10.0, Gnss_Satellite("Galileo", 1), "1B", e1_hz));
+    EXPECT_NEAR(5.0e-6 * FREQ1 + velocity_hz + position_hz, visibility.PredictedDopplerUncertaintyHz(no_fix, "1C"), 1e-6);
+    visibility.LearnClockOffset(pvt, no_fix, {{0, Tracked('G', 1, "1C", g1_hz, true)}, {1, Tracked('E', 1, "1B", e1_hz, true)}}, 10.0);
+    // The learned offset may be biased by the position and velocity errors, so they count twice
+    EXPECT_NEAR(0.1e-6 * FREQ1 + 2.0 * (velocity_hz + position_hz), visibility.PredictedDopplerUncertaintyHz(no_fix, "1C"), 1e-6);
+}
+
+
+TEST_F(SatelliteVisibilityTest, ServerPositionStillExcludesUnhealthySatellites)
+{
+    SetGpsAlmanac(100000);
+    pvt->gps_alm.at(1).SV_health = 1;
+    const Gnss_Satellite satellite("GPS", 1);
+    Monitor_Pvt no_fix = fix;
+    no_fix.RX_time = -1.0;
+    const auto server_time = ServerTime(static_cast<int>(fix.week), fix.RX_time);
+    const double elevation = GpsElevation();
+    ASSERT_GT(elevation - std::floor(elevation), 0.1);
+
+    // Below the mask at the cell position
+    configuration->set_property("GNSS-SDR.search_elevation_mask", std::to_string(elevation + 2.0));
+    SatelliteVisibility below(configuration);
+    below.SetAgnssReference(ServerLocation(0.0, 0.0), 1000.0, server_time, 0.0);
+    below.Tick(pvt, no_fix, 0.0);
+    EXPECT_TRUE(below.IsSearchExcluded(satellite));
+
+    // Less than a degree above the mask: its floored elevation is not
+    configuration->set_property("GNSS-SDR.search_elevation_mask", std::to_string(std::floor(elevation) + 0.1));
+    SatelliteVisibility above(configuration);
+    above.SetAgnssReference(ServerLocation(0.0, 0.0), 1000.0, server_time, 0.0);
+    above.Tick(pvt, no_fix, 0.0);
+    EXPECT_TRUE(above.IsSearchExcluded(satellite));
+
+    // Healthy and below the mask, it is only maybe visible from a server position
+    pvt->gps_alm.at(1).SV_health = 0;
+    configuration->set_property("GNSS-SDR.search_elevation_mask", std::to_string(elevation + 2.0));
+    SatelliteVisibility healthy(configuration);
+    healthy.SetAgnssReference(ServerLocation(0.0, 0.0), 1000.0, server_time, 0.0);
+    healthy.Tick(pvt, no_fix, 0.0);
+    EXPECT_FALSE(healthy.IsSearchExcluded(satellite));
+}
+
+
 TEST(AgnssRefLocationTest, UncertaintyCodeToMeters)
 {
     // 3GPP TS 23.032 clause 6.2: r = C((1 + x)^K - 1), C = 10 m, x = 0.1

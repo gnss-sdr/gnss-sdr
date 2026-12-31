@@ -60,6 +60,8 @@ class PvtInterface;
  * infinity if nothing was classified.
  * \param only_prns optional (system, PRN) filter; requires unchanged position/time.
  * \param glonass_strict_health also reject the Bn MSB; ln always marks unhealthy.
+ * \param unhealthy_out optional output for the unhealthy satellites, also
+ * listed in \a below_mask_out, wherever they are in the sky.
  * \return (floor(elevation) in degrees, satellite) pairs, highest elevation first.
  */
 std::vector<std::pair<int, Gnss_Satellite>> compute_visible_satellites(
@@ -71,7 +73,8 @@ std::vector<std::pair<int, Gnss_Satellite>> compute_visible_satellites(
     double almanac_max_age_s = std::numeric_limits<double>::infinity(),
     double* seconds_until_next_expiry_out = nullptr,
     const std::set<std::pair<std::string, uint32_t>>* only_prns = nullptr,
-    bool glonass_strict_health = true);
+    bool glonass_strict_health = true,
+    std::set<std::pair<std::string, uint32_t>>* unhealthy_out = nullptr);
 
 
 /*!
@@ -123,8 +126,9 @@ public:
      * GNSS-SDR.clock_frequency_max_error_ppm in its uncertainty. Runs at most
      * once per second of sample time, and only if the Doppler is predicted
      * before the fix. GLONASS is left out.
+     * \return true if the offset was learned or changed noticeably
      */
-    void LearnClockOffset(const std::shared_ptr<PvtInterface>& pvt_ptr, const Monitor_Pvt& fix_status,
+    bool LearnClockOffset(const std::shared_ptr<PvtInterface>& pvt_ptr, const Monitor_Pvt& fix_status,
         const std::map<int, std::shared_ptr<Gnss_Synchro>>& tracking, double receiver_time_s);
 
     /*!
@@ -236,6 +240,7 @@ private:
     double learned_clock_offset_ppm_{std::numeric_limits<double>::quiet_NaN()};
     double learned_clock_spread_ppm_{0.0};
     double last_clock_learning_s_{-1.0e9};
+    bool clock_learning_disagreed_{false};  // to log a disagreement once
 
     // Epoch of the no-fix fallback at the given sample time
     gtime_t AgnssReferenceEpoch(double receiver_time_s) const;

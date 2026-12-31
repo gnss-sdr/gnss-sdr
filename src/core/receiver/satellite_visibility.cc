@@ -343,7 +343,8 @@ std::vector<std::pair<int, Gnss_Satellite>> compute_visible_satellites(
     double almanac_max_age_s,
     double* seconds_until_next_expiry_out,
     const std::set<std::pair<std::string, uint32_t>>* only_prns,
-    bool glonass_strict_health)
+    bool glonass_strict_health,
+    std::set<std::pair<std::string, uint32_t>>* unhealthy_out)
 {
     std::vector<std::pair<int, Gnss_Satellite>> available_satellites;
     // Truncated week fields (GPS ephemeris WN mod 1024, GPS/Galileo almanac
@@ -359,6 +360,13 @@ std::vector<std::pair<int, Gnss_Satellite>> compute_visible_satellites(
         if (seconds_until_next_expiry_out != nullptr && std::isfinite(max_age_s))
             {
                 *seconds_until_next_expiry_out = std::min(*seconds_until_next_expiry_out, max_age_s - age);
+            }
+    };
+    // Unhealthy satellites, wherever they are, apart from those below the mask
+    auto note_unhealthy = [&](bool healthy, const Gnss_Satellite& satellite) {
+        if (!healthy && unhealthy_out != nullptr)
+            {
+                unhealthy_out->emplace(satellite.get_system(), satellite.get_PRN());
             }
     };
     // PRNs already classified by ephemeris (either way). Almanac loops skip
@@ -396,6 +404,7 @@ std::vector<std::pair<int, Gnss_Satellite>> compute_visible_satellites(
             topocent(&Az, &El, &dist_m, r_eb_e, dx);
             handled_gps.push_back(it.second.PRN);
             // Unhealthy is treated like below-mask, not like "no data".
+            note_unhealthy(it.second.SV_health == 0, Gnss_Satellite(system, it.second.PRN));
             if (El > elevation_mask_deg && it.second.SV_health == 0)
                 {
                     LOG(INFO) << "Using " << system << " Ephemeris: Sat " << it.second.PRN << " Az: " << Az << " El: " << El;
@@ -442,6 +451,7 @@ std::vector<std::pair<int, Gnss_Satellite>> compute_visible_satellites(
             topocent(&Az, &El, &dist_m, r_eb_e, dx);
             handled_gps.push_back(it.second.PRN);
             // Unhealthy is treated like below-mask, not like "no data".
+            note_unhealthy(it.second.signal_health == 0, Gnss_Satellite(system, it.second.PRN));
             if (El > elevation_mask_deg && it.second.signal_health == 0)
                 {
                     LOG(INFO) << "Using " << system << " CNAV ephemeris: Sat " << it.second.PRN << " Az: " << Az << " El: " << El;
@@ -483,6 +493,7 @@ std::vector<std::pair<int, Gnss_Satellite>> compute_visible_satellites(
             handled_gal.push_back(it.second.PRN);
             // E1B_HS gates the whole satellite: 1B initiates the search and
             // 5X is only searched once 1B is tracked.
+            note_unhealthy(it.second.E1B_HS == 0, Gnss_Satellite(std::string("Galileo"), it.second.PRN));
             if (El > elevation_mask_deg && it.second.E1B_HS == 0)
                 {
                     LOG(INFO) << "Using Galileo Ephemeris: Sat " << it.second.PRN << " Az: " << Az << " El: " << El;
@@ -517,6 +528,7 @@ std::vector<std::pair<int, Gnss_Satellite>> compute_visible_satellites(
                 }
             note_freshness(timediff(gps_gtime, rtklib_eph.toe), MAXDTOE_BDS);
             handled_bds.push_back(it.first);
+            note_unhealthy(rtklib_eph.svh == 0, Gnss_Satellite(std::string("Beidou"), it.first));
             if (El > elevation_mask_deg && rtklib_eph.svh == 0)
                 {
                     LOG(INFO) << "Using BeiDou Ephemeris (source " << rtklib_eph.code << "): Sat " << it.first << " Az: " << Az << " El: " << El;
@@ -564,6 +576,7 @@ std::vector<std::pair<int, Gnss_Satellite>> compute_visible_satellites(
             double distance;
             topocent(&azimuth, &elevation, &distance, r_eb_e, arma::vec{position[0], position[1], position[2]} - r_eb_e);
             const auto entry = std::make_pair(static_cast<int>(std::floor(elevation)), Gnss_Satellite("Glonass", ephemeris.PRN));
+            note_unhealthy(geph.svh == 0, entry.second);
             if (elevation > elevation_mask_deg && geph.svh == 0)
                 {
                     available_satellites.push_back(entry);
@@ -599,6 +612,7 @@ std::vector<std::pair<int, Gnss_Satellite>> compute_visible_satellites(
             topocent(&azimuth, &elevation, &distance, r_eb_e, arma::vec{position[0], position[1], position[2]} - r_eb_e);
             const auto entry = std::make_pair(static_cast<int>(std::floor(elevation)), Gnss_Satellite("Glonass", almanac.PRN));
             // ICD Table 5.1: Cn=1 is operational; ln=1 indicates malfunction.
+            note_unhealthy((almanac.d_C_n && !almanac.d_l_n), entry.second);
             if (elevation > elevation_mask_deg && almanac.d_C_n && !almanac.d_l_n)
                 {
                     available_satellites.push_back(entry);
@@ -639,6 +653,7 @@ std::vector<std::pair<int, Gnss_Satellite>> compute_visible_satellites(
             const arma::vec r_sat_eb_e = arma::vec{r_sat[0], r_sat[1], r_sat[2]};
             const arma::vec dx = r_sat_eb_e - r_eb_e;
             topocent(&Az, &El, &dist_m, r_eb_e, dx);
+            note_unhealthy(it.second.SV_health == 0, Gnss_Satellite(system, it.second.PRN));
             if (El > elevation_mask_deg && it.second.SV_health == 0)
                 {
                     LOG(INFO) << "Using " << system << " Almanac:  Sat " << it.second.PRN << " Az: " << Az << " El: " << El;
@@ -695,6 +710,7 @@ std::vector<std::pair<int, Gnss_Satellite>> compute_visible_satellites(
                                  << " af1=" << it.second.af1 << " r_sat=(" << r_sat[0] << "," << r_sat[1] << "," << r_sat[2] << ")"
                                  << " r_eb_e=(" << r_eb_e[0] << "," << r_eb_e[1] << "," << r_eb_e[2] << ")";
                 }
+            note_unhealthy(it.second.E1B_HS == 0, Gnss_Satellite(std::string("Galileo"), it.second.PRN));
             if (El > elevation_mask_deg && it.second.E1B_HS == 0)
                 {
                     LOG(INFO) << "Using Galileo Almanac:  Sat " << it.second.PRN << " Az: " << Az << " El: " << El;
@@ -733,6 +749,7 @@ std::vector<std::pair<int, Gnss_Satellite>> compute_visible_satellites(
             const arma::vec r_sat_eb_e = arma::vec{r_sat[0], r_sat[1], r_sat[2]};
             const arma::vec dx = r_sat_eb_e - r_eb_e;
             topocent(&Az, &El, &dist_m, r_eb_e, dx);
+            note_unhealthy(it.second.SV_health == 0, Gnss_Satellite(std::string("Beidou"), it.second.PRN));
             if (El > elevation_mask_deg && it.second.SV_health == 0)
                 {
                     LOG(INFO) << "Using BeiDou Almanac:  Sat " << it.second.PRN << " Az: " << Az << " El: " << El;
@@ -934,18 +951,20 @@ gtime_t SatelliteVisibility::AgnssReferenceEpoch(double receiver_time_s) const
 }
 
 
-void SatelliteVisibility::LearnClockOffset(const std::shared_ptr<PvtInterface>& pvt_ptr, const Monitor_Pvt& fix_status,
+bool SatelliteVisibility::LearnClockOffset(const std::shared_ptr<PvtInterface>& pvt_ptr, const Monitor_Pvt& fix_status,
     const std::map<int, std::shared_ptr<Gnss_Synchro>>& tracking, double receiver_time_s)
 {
     const bool fix_valid = (std::isfinite(fix_status.RX_time) && fix_status.RX_time >= 0.0);
     if (!enabled_ || !pvt_ptr || fix_valid || !doppler_prediction_before_fix_ || receiver_time_s < last_clock_learning_s_ + 1.0)
         {
-            return;
+            return false;
         }
     last_clock_learning_s_ = receiver_time_s;
     static const std::map<char, std::string> kSystemName = {{'G', "GPS"}, {'E', "Galileo"}, {'C', "Beidou"}, {'J', "QZSS"}};
     const double offset_in_use_ppm = std::isfinite(learned_clock_offset_ppm_) ? learned_clock_offset_ppm_ : clock_frequency_offset_ppm_;
-    std::vector<double> offsets_ppm;
+    // One value per satellite: the channels of one satellite in several bands
+    // always agree, since an error of its geometric Doppler is the same in ppm
+    std::map<std::pair<char, uint32_t>, std::pair<double, int>> sums_ppm;
     for (const auto& channel : tracking)
         {
             const Gnss_Synchro& synchro = *channel.second;
@@ -963,11 +982,19 @@ void SatelliteVisibility::LearnClockOffset(const std::shared_ptr<PvtInterface>& 
                 }
             // The prediction subtracts the offset in use from the geometric Doppler
             const double geometric_hz = predicted_hz + offset_in_use_ppm * 1.0e-6 * freq_it->second;
-            offsets_ppm.push_back((geometric_hz - synchro.Carrier_Doppler_hz) / freq_it->second * 1.0e6);
+            auto& sum = sums_ppm[std::make_pair(synchro.System, synchro.PRN)];
+            sum.first += (geometric_hz - synchro.Carrier_Doppler_hz) / freq_it->second * 1.0e6;
+            sum.second++;
+        }
+    std::vector<double> offsets_ppm;
+    offsets_ppm.reserve(sums_ppm.size());
+    for (const auto& sum : sums_ppm)
+        {
+            offsets_ppm.push_back(sum.second.first / sum.second.second);
         }
     if (offsets_ppm.size() < kClockLearningMinSatellites)
         {
-            return;
+            return false;
         }
     std::sort(offsets_ppm.begin(), offsets_ppm.end());
     const size_t middle = offsets_ppm.size() / 2;
@@ -979,17 +1006,24 @@ void SatelliteVisibility::LearnClockOffset(const std::shared_ptr<PvtInterface>& 
         }
     if (spread_ppm > kClockLearningMaxSpreadPpm)
         {
-            LOG(INFO) << "[visibility] oscillator offset not learned: " << offsets_ppm.size()
-                      << " synchronized satellites disagree by up to " << spread_ppm << " ppm";
-            return;
+            if (!clock_learning_disagreed_)
+                {
+                    LOG(INFO) << "[visibility] oscillator offset not learned: " << offsets_ppm.size()
+                              << " synchronized satellites disagree by up to " << spread_ppm << " ppm";
+                }
+            clock_learning_disagreed_ = true;
+            return false;
         }
-    if (!std::isfinite(learned_clock_offset_ppm_) || std::abs(median_ppm - learned_clock_offset_ppm_) > kClockLearningMarginPpm / 2.0)
+    clock_learning_disagreed_ = false;
+    const bool changed = !std::isfinite(learned_clock_offset_ppm_) || std::abs(median_ppm - learned_clock_offset_ppm_) > kClockLearningMarginPpm / 2.0;
+    if (changed)
         {
             LOG(INFO) << "[visibility] oscillator offset learned from " << offsets_ppm.size() << " satellites: "
                       << median_ppm << " ppm (spread " << spread_ppm << " ppm)";
         }
     learned_clock_offset_ppm_ = median_ppm;
     learned_clock_spread_ppm_ = spread_ppm;
+    return changed;
 }
 
 
@@ -1079,7 +1113,9 @@ bool SatelliteVisibility::Tick(const std::shared_ptr<PvtInterface>& pvt_ptr, con
 
     const bool expired = rx_time_s >= next_expiry_deadline_rx_time_;
 
-    const bool reference_changed = command_reference_changed_ || agnss_reference_changed_;
+    const bool command_reference_changed = command_reference_changed_;
+    const bool agnss_reference_changed = agnss_reference_changed_;
+    const bool reference_changed = command_reference_changed || agnss_reference_changed;
     command_reference_changed_ = false;
     agnss_reference_changed_ = false;
     if (!reference_changed && !fix_became_valid && !data_changed && !interval_elapsed && !moved_significantly && !expired)
@@ -1102,6 +1138,7 @@ bool SatelliteVisibility::Tick(const std::shared_ptr<PvtInterface>& pvt_ptr, con
         }
 
     std::vector<std::pair<int, Gnss_Satellite>> below_mask;
+    std::set<std::pair<std::string, uint32_t>> unhealthy;
     double seconds_until_next_expiry = std::numeric_limits<double>::infinity();
     // A reference position from a server is only that of the configured cell:
     // it orders the search, but it does not exclude satellites below the mask.
@@ -1109,7 +1146,7 @@ bool SatelliteVisibility::Tick(const std::shared_ptr<PvtInterface>& pvt_ptr, con
     const auto elevations = compute_visible_satellites(pvt_ptr, gps_gtime, r_eb_e, elevation_mask_deg_,
         &below_mask, almanac_max_age_s_,
         needs_full_recompute ? &seconds_until_next_expiry : nullptr,
-        needs_full_recompute ? nullptr : &changed_prns, glonass_strict_health_);
+        needs_full_recompute ? nullptr : &changed_prns, glonass_strict_health_, &unhealthy);
     // Only a full sweep sees every classified satellite's freshness; a
     // targeted sweep could push the deadline past the true soonest expiry.
     if (needs_full_recompute)
@@ -1147,8 +1184,8 @@ bool SatelliteVisibility::Tick(const std::shared_ptr<PvtInterface>& pvt_ptr, con
         {
             const auto key = std::make_pair(entry.second.get_system(), entry.second.get_PRN());
             reference_elevation_deg_[key] = entry.first;
-            // Above the mask, it is unhealthy: excluded wherever the receiver is
-            if (exclusion_allowed || static_cast<double>(entry.first) > elevation_mask_deg_)
+            // An unhealthy satellite is excluded wherever the receiver is
+            if (exclusion_allowed || unhealthy.count(key) != 0)
                 {
                     new_excluded.emplace(key);
                 }
@@ -1233,14 +1270,15 @@ bool SatelliteVisibility::Tick(const std::shared_ptr<PvtInterface>& pvt_ptr, con
 
         std::ostringstream oss;
         oss << "[visibility] recompute (triggered by:"
-            << (reference_changed ? " command_reference_changed" : "")
+            << (command_reference_changed ? " command_reference_changed" : "")
+            << (agnss_reference_changed ? " agnss_reference_changed" : "")
             << (fix_became_valid ? " fix_became_valid" : "")
             << (data_changed ? " data_changed" : "")
             << (interval_elapsed ? " interval_elapsed" : "")
             << (moved_significantly ? " moved_significantly" : "")
             << (expired ? " data_expired" : "")
             << "; " << (needs_full_recompute ? "full" : "targeted (" + std::to_string(changed_prns.size()) + " sat)")
-            << "; fix " << (have_command_reference_ ? "using telecommand reference" : (fix_valid ? "valid" : "not valid, using AGNSS_ref_location"))
+            << "; fix " << (have_command_reference_ ? "using telecommand reference" : (fix_valid ? "valid" : (agnss_ref_location_from_server_ ? "not valid, using the server reference position" : "not valid, using AGNSS_ref_location")))
             << ", LLH " << LLH[0] << " deg, " << LLH[1] << " deg, " << LLH[2] << " m, GPS time " << gps_gtime.time
             << ", mask " << elevation_mask_deg_ << " deg)\n"
             << "VISIBLE (" << visible_entries.size() << "): ";
@@ -1512,7 +1550,10 @@ double SatelliteVisibility::PredictedDopplerUncertaintyHz(const Monitor_Pvt& fix
     // Moving the receiver by dr turns the line of sight by at most dr / range,
     // changing the range rate by at most (satellite speed) * dr / range.
     const double position_uncertainty_hz = kMaxLineOfSightRotationRate * agnss_ref_position_uncertainty_m_ / SPEED_OF_LIGHT_M_S * carrier_freq_hz;
-    return clock_uncertainty_hz + velocity_uncertainty_hz + position_uncertainty_hz;
+    // A learned offset comes from geometric Dopplers with the same position
+    // and velocity errors: they may bias it by up to as much again
+    const double learning_bias_hz = std::isfinite(learned_clock_offset_ppm_) ? velocity_uncertainty_hz + position_uncertainty_hz : 0.0;
+    return clock_uncertainty_hz + velocity_uncertainty_hz + position_uncertainty_hz + learning_bias_hz;
 }
 
 

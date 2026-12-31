@@ -2500,6 +2500,9 @@ void GNSSFlowgraph::SetAgnssVisibilityReference(const Agnss_Ref_Location& locati
         double receiver_time_s = 0.0;
         channels_status_->get_current_status_pvt(&receiver_time_s);
         satellite_visibility_->SetAgnssReference(location, position_uncertainty_m, time, receiver_time_s - std::max(0.0, answer_age_s));
+        // Failures so far, and searches under way, belong to another window
+        pending_full_grid_.clear();
+        channel_prefix_narrowed_.assign(channel_prefix_narrowed_.size(), false);
     }
     MaybeUpdateVisibility();
 }
@@ -2520,7 +2523,12 @@ void GNSSFlowgraph::MaybeUpdateVisibility()
     double receiver_time_s = 0.0;
     const Monitor_Pvt fix_status = channels_status_->get_current_status_pvt(&receiver_time_s);
     // Before the first fix, the synchronized satellites tell the oscillator offset
-    satellite_visibility_->LearnClockOffset(pvt_ptr, fix_status, channels_status_->get_current_tracking_map(), receiver_time_s);
+    if (satellite_visibility_->LearnClockOffset(pvt_ptr, fix_status, channels_status_->get_current_tracking_map(), receiver_time_s))
+        {
+            // Failures so far, and searches under way, belong to another window
+            pending_full_grid_.clear();
+            channel_prefix_narrowed_.assign(channel_prefix_narrowed_.size(), false);
+        }
     if (satellite_visibility_->Tick(pvt_ptr, fix_status, receiver_time_s))
         {
             DLOG(INFO) << "Satellite visibility updated (visibility-aware search enabled)";

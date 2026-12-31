@@ -306,7 +306,7 @@ MultichannelFileSignalSource::MultichannelFileSignalSource(const ConfigurationIn
 
 void MultichannelFileSignalSource::connect(gr::top_block_sptr top_block)
 {
-    const auto connect_file_to_output = [&](int32_t channel, gr::basic_block_sptr output_block, int output_port) {
+    const auto connect_file_to_output = [&](int32_t channel, const gr::basic_block_sptr& output_block, int output_port) {
         if (resample_file_vec_.at(channel))
             {
                 if (stream_to_vector_vec_.at(channel))
@@ -350,7 +350,7 @@ void MultichannelFileSignalSource::connect(gr::top_block_sptr top_block)
 
 void MultichannelFileSignalSource::disconnect(gr::top_block_sptr top_block)
 {
-    const auto disconnect_file_from_output = [&](int32_t channel, gr::basic_block_sptr output_block, int output_port) {
+    const auto disconnect_file_from_output = [&](int32_t channel, const gr::basic_block_sptr& output_block, int output_port) {
         if (resample_file_vec_.at(channel))
             {
                 if (stream_to_vector_vec_.at(channel))

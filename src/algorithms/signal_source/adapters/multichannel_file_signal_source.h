@@ -24,7 +24,6 @@
 #include "concurrent_queue.h"
 #include "gnss_block_interface.h"
 #include "signal_source_base.h"
-#include <gnuradio/blocks/file_sink.h>
 #include <gnuradio/blocks/file_source.h>
 #include <gnuradio/blocks/throttle.h>
 #include <gnuradio/hier_block2.h>
@@ -87,19 +86,16 @@ public:
         return sampling_frequency_;
     }
 
-    inline uint64_t samples() const
-    {
-        return samples_;
-    }
-
 private:
     std::vector<gr::blocks::file_source::sptr> file_source_vec_;
     gnss_shared_ptr<gr::block> valve_;
-    gr::blocks::file_sink::sptr sink_;
     std::vector<gr::blocks::throttle::sptr> throttle_vec_;
     std::vector<std::string> filename_vec_;
+    std::vector<gr::basic_block_sptr> stream_to_vector_vec_;
+    std::vector<gr::basic_block_sptr> resampler_vec_;
+    std::vector<gr::basic_block_sptr> vector_to_stream_vec_;
+    std::vector<bool> resample_file_vec_;
     std::string item_type_;
-    uint64_t samples_;
     int64_t sampling_frequency_;
     size_t item_size_;
     int32_t n_channels_;

@@ -236,6 +236,7 @@ target_link_libraries(signal_source_adapters
         algorithms_libs
         gnss_sdr_flags
         core_system_parameters
+        resampler_gr_blocks
         Volk::volk
 )
 

@@ -92,6 +92,9 @@ public:
      */
     void set_local_code(std::complex<float>* code, std::complex<float>* codeQ) override;
 
+    void set_doppler_center(int32_t doppler_center) override;
+    void set_doppler_num_bins(uint32_t doppler_num_bins) override;
+
     /*!
      * \brief Starts acquisition algorithm, turning from standby mode to
      * active mode
@@ -99,9 +102,11 @@ public:
      */
     inline void set_active(bool active) override
     {
+        gr::thread::scoped_lock lock(d_setlock);
         if (!active)
             {
                 d_state = 0;
+                d_buffer_count = 0;
             }
 
         if (active)
@@ -139,6 +144,9 @@ public:
         gr_vector_void_star& output_items) override;
 
 private:
+    void update_doppler_grid();
+    int64_t doppler_at(int index) const;
+
     int process_input(int noutput_items, gr_vector_int& ninput_items,
         gr_vector_const_void_star& input_items,
         gr_vector_void_star& output_items);
@@ -176,9 +184,12 @@ private:
     int d_state;
     const int d_CAF_window_hz;
     int d_buffer_count;
-    int d_doppler_resolution;
     const int d_fft_size;
+    int32_t d_doppler_center{0};
+    uint32_t d_requested_bins{0};
+    int64_t d_first_doppler{0};
     int d_num_doppler_bins;
+    float d_threshold{0.0F};
     unsigned int d_gr_stream_buffer;
     unsigned int d_channel;
     unsigned int d_well_count;

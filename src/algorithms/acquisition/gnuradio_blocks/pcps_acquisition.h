@@ -154,7 +154,7 @@ public:
      * \brief Set Doppler center frequency for the grid search. It will refresh the Doppler grid.
      * \param doppler_center - Frequency center of the search grid [Hz].
      */
-    void set_doppler_center(int32_t doppler_center);
+    void set_doppler_center(int32_t doppler_center) override;
 
     /*!
      * \brief Sets how many Doppler bins to search, centered on set_doppler_center().
@@ -164,7 +164,7 @@ public:
      * Use 0 for the full range defined by doppler_max and doppler_step, 1 for
      * a known Doppler, or larger counts for partial uncertainty.
      */
-    void set_doppler_num_bins(uint32_t num_doppler_bins);
+    void set_doppler_num_bins(uint32_t num_doppler_bins) override;
 
     //! Whether the CUDA engine is available. Inspect only while acquisition is stopped.
     inline bool cuda_ready() const

@@ -80,6 +80,9 @@ public:
      */
     void set_channel_fsm(std::weak_ptr<ChannelFsm> channel_fsm) override;
 
+    void set_doppler_center(int doppler_center) override;
+    void set_doppler_num_bins(unsigned int doppler_num_bins) override;
+
     /*!
      * \brief Returns the maximum peak of grid search
      */

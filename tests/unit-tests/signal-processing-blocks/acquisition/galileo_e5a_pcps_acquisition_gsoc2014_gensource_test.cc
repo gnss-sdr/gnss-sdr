@@ -15,9 +15,11 @@
  * -----------------------------------------------------------------------------
  */
 
+#include "GNSS_MATH_CONSTANTS.h"
 #include "acquisition_interface.h"
 #include "concurrent_queue.h"
 #include "fir_filter.h"
+#include "galileo_e5_signal_replica.h"
 #include "gen_signal_source.h"
 #include "gnss_block_factory.h"
 #include "gnss_block_interface.h"
@@ -33,8 +35,12 @@
 #include <gnuradio/top_block.h>
 #include <gtest/gtest.h>
 #include <pmt/pmt.h>
+#include <array>
 #include <chrono>
+#include <cmath>
+#include <complex>
 #include <utility>
+#include <vector>
 
 #if HAS_GENERIC_LAMBDA
 #else
@@ -43,8 +49,10 @@
 
 #ifdef GR_GREATER_38
 #include <gnuradio/analog/sig_source.h>
+#include <gnuradio/blocks/vector_source.h>
 #else
 #include <gnuradio/analog/sig_source_c.h>
+#include <gnuradio/blocks/vector_source_c.h>
 #endif
 
 #if USE_GLOG_AND_GFLAGS
@@ -141,6 +149,9 @@ protected:
     void config_1();
     void config_2();
     void config_3();
+    std::vector<gr_complex> doppler_test_period(unsigned int sample_rate = 4000000);
+    void connect_doppler_test(const std::vector<gr_complex>& samples);
+    void search(int center, unsigned int bins, int expected_event);
     void start_queue();
     void wait_message();
     void process_message();
@@ -579,6 +590,207 @@ TEST_F(GalileoE5aPcpsAcquisitionGSoC2014GensourceTest, ConnectAndRun)
     }) << "Failure running the top_block.";
 
     std::cout << "Processed " << nsamples << " samples in " << elapsed_seconds.count() * 1e6 << " microseconds\n";
+}
+
+
+std::vector<gr_complex> GalileoE5aPcpsAcquisitionGSoC2014GensourceTest::doppler_test_period(unsigned int sample_rate)
+{
+    config_1();
+    fs_in = sample_rate;
+    gnss_synchro.PRN = 11;
+    config->supersede_property("GNSS-SDR.internal_fs_sps", std::to_string(fs_in));
+    config->supersede_property("Acquisition_5X.doppler_max", "2000");
+    config->supersede_property("Acquisition_5X.doppler_step", "1000");
+    config->supersede_property("Acquisition_5X.pfa", "0");
+    config->supersede_property("Acquisition_5X.threshold", "0.4");
+    const std::array<char, 3> signal = {{'5', 'X', '\0'}};
+    std::vector<gr_complex> period(fs_in / 1000);
+    galileo_e5_a_code_gen_complex_sampled(period, gnss_synchro.PRN, signal, fs_in, 0);
+    return period;
+}
+
+
+void GalileoE5aPcpsAcquisitionGSoC2014GensourceTest::connect_doppler_test(const std::vector<gr_complex>& samples)
+{
+    acquisition = block_factory::GetAcqBlock(config.get(), "Acquisition_5X", 1, 0);
+    acquisition->set_channel(0);
+    acquisition->set_gnss_synchro(&gnss_synchro);
+    acquisition->set_local_code();
+    auto source = gr::blocks::vector_source_c::make(samples, true);
+    auto msg_rx = GalileoE5aPcpsAcquisitionGSoC2014GensourceTest_msg_rx_make(channel_internal_queue);
+    top_block = gr::make_top_block("E5a Doppler assistance");
+    acquisition->connect(top_block);
+    top_block->connect(source, 0, acquisition->get_left_block(), 0);
+    top_block->msg_connect(acquisition->get_right_block(), pmt::mp("events"), msg_rx, pmt::mp("events"));
+}
+
+
+void GalileoE5aPcpsAcquisitionGSoC2014GensourceTest::search(int center, unsigned int bins, int expected_event)
+{
+    SCOPED_TRACE(center);
+    SCOPED_TRACE(bins);
+    acquisition->set_doppler_center(center);
+    acquisition->set_doppler_num_bins(bins);
+    acquisition->reset();
+    int event = 0;
+    ASSERT_TRUE(channel_internal_queue.timed_wait_and_pop(event, 5000));
+    EXPECT_EQ(event, expected_event);
+    if (event == 1)
+        {
+            EXPECT_DOUBLE_EQ(gnss_synchro.Acq_doppler_hz, expected_doppler_hz);
+            EXPECT_EQ(gnss_synchro.Acq_doppler_step, config->property("Acquisition_5X.doppler_step", 0U));
+        }
+}
+
+
+TEST_F(GalileoE5aPcpsAcquisitionGSoC2014GensourceTest, AssistedDopplerAndFullGridRetry)
+{
+    // With one millisecond of coherent integration, a 1 kHz error puts
+    // the correct code phase at a null. The period repeats without a phase jump.
+    for (const int window_hz : {0, 2000})
+        {
+            SCOPED_TRACE(window_hz);
+            auto period = doppler_test_period();
+            const int doppler_hz = window_hz == 0 ? 5000 : -2000;
+            expected_doppler_hz = doppler_hz;
+            for (size_t i = 0; i < period.size(); ++i)
+                {
+                    const double phase = TWO_PI * doppler_hz * static_cast<double>(i) / fs_in;
+                    period[i] *= gr_complex(static_cast<float>(std::cos(phase)), static_cast<float>(std::sin(phase)));
+                }
+
+            config->supersede_property("Acquisition_5X.CAF_window_hz", std::to_string(window_hz));
+            connect_doppler_test(period);
+            top_block->start();
+            search(doppler_hz, 1, 1);
+            search(doppler_hz + 1000, 1, 2);  // The adjacent bin must not compete.
+            search(doppler_hz + 1000, 3, 1);
+            search(doppler_hz - 1000, 2, 1);
+            search(doppler_hz, 0, 1);              // Full width around the assisted center.
+            search(0, 0, window_hz == 0 ? 2 : 1);  // Restore the original +/-2 kHz grid.
+            top_block->stop();
+            top_block->wait();
+        }
+}
+
+
+TEST_F(GalileoE5aPcpsAcquisitionGSoC2014GensourceTest, CafAssistanceUsesTheInputSampleClock)
+{
+    // At 20 Msps a regular E5a PCPS search can decimate by two. CAF uses
+    // the original sample rate for its replicas, wipeoffs and sample stamp.
+    auto period = doppler_test_period(20000000);
+    config->supersede_property("GNSS-SDR.use_acquisition_resampler", "true");
+    const int center = 3000;
+    for (size_t i = 0; i < period.size(); ++i)
+        {
+            period[i] *= std::polar(1.0F, static_cast<float>(TWO_PI * center * i / fs_in));
+        }
+    connect_doppler_test(period);
+    EXPECT_EQ(acquisition->resampler_decimation(), 1U);
+    acquisition->set_doppler_center(center);
+    acquisition->set_doppler_num_bins(1);
+    acquisition->reset();
+    top_block->start();
+    int event = 0;
+    EXPECT_TRUE(channel_internal_queue.timed_wait_and_pop(event, 5000));
+    top_block->stop();
+    top_block->wait();
+    ASSERT_EQ(event, 1);
+    EXPECT_EQ(gnss_synchro.Acq_samplestamp_samples, period.size());
+    EXPECT_DOUBLE_EQ(gnss_synchro.Acq_doppler_hz, center);
+}
+
+
+TEST_F(GalileoE5aPcpsAcquisitionGSoC2014GensourceTest, CafKeepsThePeakAtZeroDoppler)
+{
+    const auto period = doppler_test_period();
+    expected_doppler_hz = 0.0;
+    config->supersede_property("Acquisition_5X.CAF_window_hz", "2000");
+    connect_doppler_test(period);
+    top_block->start();
+    // Move the same peak from the middle to either edge of the grid.
+    search(0, 0, 1);
+    search(-2000, 0, 1);
+    search(2000, 0, 1);
+    top_block->stop();
+    top_block->wait();
+}
+
+
+TEST_F(GalileoE5aPcpsAcquisitionGSoC2014GensourceTest, CafKeepsPeakOnNarrowGrid)
+{
+    const auto period = doppler_test_period();
+    expected_doppler_hz = 0.0;
+    config->supersede_property("Acquisition_5X.doppler_step", "250");
+    config->supersede_property("Acquisition_5X.CAF_window_hz", "3000");
+    connect_doppler_test(period);
+    top_block->start();
+    // A truncated window can favor an edge over the true peak one bin away.
+    search(0, 5, 1);
+    search(250, 5, 1);
+    search(-250, 5, 1);
+    top_block->stop();
+    top_block->wait();
+}
+
+
+TEST_F(GalileoE5aPcpsAcquisitionGSoC2014GensourceTest, CafKeepsDopplerOfWinningDwell)
+{
+    auto samples = doppler_test_period();
+    const auto dwell = samples.size();
+    samples.resize(2 * dwell);
+    // The first dwell is at 0 Hz. Only half of the second dwell contains
+    // the code, at 2 kHz, so its normalized peak is half as strong.
+    for (size_t i = 0; i < dwell / 2; ++i)
+        {
+            samples[dwell + i] = samples[i] * std::polar(1.0F, static_cast<float>(TWO_PI * 2000.0 * i / fs_in));
+        }
+    config->supersede_property("Acquisition_5X.bit_transition_flag", "true");
+    config->supersede_property("Acquisition_5X.max_dwells", "2");
+    config->supersede_property("Acquisition_5X.CAF_window_hz", "2000");
+    connect_doppler_test(samples);
+    // Arm before starting the source to fix the first sample of each dwell.
+    acquisition->set_doppler_center(1000);
+    acquisition->set_doppler_num_bins(5);
+    acquisition->reset();
+    top_block->start();
+    int event = 0;
+    EXPECT_TRUE(channel_internal_queue.timed_wait_and_pop(event, 5000));
+    top_block->stop();
+    top_block->wait();
+    ASSERT_EQ(event, 1);
+    EXPECT_EQ(gnss_synchro.Acq_samplestamp_samples, dwell);
+    EXPECT_DOUBLE_EQ(gnss_synchro.Acq_doppler_hz, 0.0);
+}
+
+
+TEST_F(GalileoE5aPcpsAcquisitionGSoC2014GensourceTest, AssistedDopplerUsesActiveCellCountForPfa)
+{
+    auto period = doppler_test_period();
+    expected_doppler_hz = 0.0;
+    config->supersede_property("Acquisition_5X.pfa", "0.007");
+
+    // Seven samples with identical I and Q signs give a peak statistic
+    // of 2 * 7 / 4000, between the one- and five-bin Pfa thresholds.
+    int kept = 0;
+    for (auto& sample : period)
+        {
+            if (kept < 7 && sample.real() == sample.imag())
+                {
+                    ++kept;
+                }
+            else
+                {
+                    sample = gr_complex(0.0F, 0.0F);
+                }
+        }
+    ASSERT_EQ(kept, 7);
+    connect_doppler_test(period);
+    top_block->start();
+    search(0, 1, 1);
+    search(0, 0, 2);
+    top_block->stop();
+    top_block->wait();
 }
 
 

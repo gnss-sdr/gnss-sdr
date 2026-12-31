@@ -57,6 +57,8 @@ public:
     virtual void set_gnss_synchro(Gnss_Synchro* gnss_synchro) = 0;
     virtual void set_channel(uint32_t channel_id) = 0;
     virtual void set_channel_fsm(std::weak_ptr<ChannelFsm> channel_fsm) = 0;
+    virtual void set_doppler_center(int32_t /*doppler_center*/) {}
+    virtual void set_doppler_num_bins(uint32_t /*doppler_num_bins*/) {}
     virtual void set_local_code(std::complex<float>* /*code*/) {};
     virtual void set_local_code(std::complex<float>* /*code_data*/, std::complex<float>* /*code_pilot*/) {};
     virtual uint32_t mag() const = 0;

@@ -67,7 +67,6 @@ galileo_e5a_noncoherentIQ_acquisition_caf_cc::galileo_e5a_noncoherentIQ_acquisit
       d_state(0),
       d_CAF_window_hz(CAF_window_hz),
       d_buffer_count(0),
-      d_doppler_resolution(0),
       d_fft_size(static_cast<int>(conf.sampled_ms) * conf.samples_per_ms),
       d_num_doppler_bins(0),
       d_gr_stream_buffer(0),
@@ -114,21 +113,14 @@ galileo_e5a_noncoherentIQ_acquisition_caf_cc::galileo_e5a_noncoherentIQ_acquisit
                 }
         }
 
-    // Count the number of bins
+    // Reserve the full grid once, even when the first search is assisted.
+    int full_bins = 0;
     for (int doppler = -d_acq_params.doppler_max; doppler <= d_acq_params.doppler_max; doppler += d_acq_params.doppler_step)
         {
-            d_num_doppler_bins++;
+            ++full_bins;
         }
-
-    // Create the carrier Doppler wipeoff signals
-    d_grid_doppler_wipeoffs = std::vector<std::vector<gr_complex>>(d_num_doppler_bins, std::vector<gr_complex>(d_fft_size));
-    for (int doppler_index = 0; doppler_index < d_num_doppler_bins; doppler_index++)
-        {
-            int doppler = -d_acq_params.doppler_max + d_acq_params.doppler_step * doppler_index;
-            float phase_step_rad = static_cast<float>(TWO_PI) * static_cast<float>(doppler) / static_cast<float>(d_acq_params.fs_in);
-            std::array<float, 1> _phase{};
-            volk_gnsssdr_s32f_sincos_32fc(d_grid_doppler_wipeoffs[doppler_index].data(), -phase_step_rad, _phase.data(), d_fft_size);
-        }
+    d_grid_doppler_wipeoffs = std::vector<std::vector<gr_complex>>(full_bins, std::vector<gr_complex>(d_fft_size));
+    update_doppler_grid();
 
     /* CAF Filtering to resolve doppler ambiguity. Phase and quadrature must be processed
      * separately before non-coherent integration */
@@ -171,8 +163,63 @@ galileo_e5a_noncoherentIQ_acquisition_caf_cc::~galileo_e5a_noncoherentIQ_acquisi
 }
 
 
+void galileo_e5a_noncoherentIQ_acquisition_caf_cc::set_doppler_center(int32_t doppler_center)
+{
+    gr::thread::scoped_lock lock(d_setlock);
+    d_doppler_center = doppler_center;
+}
+
+
+void galileo_e5a_noncoherentIQ_acquisition_caf_cc::set_doppler_num_bins(uint32_t doppler_num_bins)
+{
+    gr::thread::scoped_lock lock(d_setlock);
+    d_requested_bins = doppler_num_bins;
+}
+
+
+int64_t galileo_e5a_noncoherentIQ_acquisition_caf_cc::doppler_at(int index) const
+{
+    return d_first_doppler + static_cast<int64_t>(index) * d_acq_params.doppler_step;
+}
+
+
+void galileo_e5a_noncoherentIQ_acquisition_caf_cc::update_doppler_grid()
+{
+    // Keep the original lower edge for a full search. For an explicit bin
+    // count, use the same center bin as pcps_acquisition, including N = 1.
+    const auto full_bins = static_cast<uint32_t>(d_grid_doppler_wipeoffs.size());
+    const int bins = static_cast<int>(d_requested_bins == 0 ? full_bins : std::min(d_requested_bins, full_bins));
+    const int offset = d_requested_bins == 0 ? d_acq_params.doppler_max : ((bins - 1) / 2) * d_acq_params.doppler_step;
+    const int64_t first = static_cast<int64_t>(d_doppler_center) - offset;
+    if (first == d_first_doppler && bins == d_num_doppler_bins)
+        {
+            return;
+        }
+
+    d_first_doppler = first;
+    d_num_doppler_bins = bins;
+    d_threshold = d_acq_params.threshold;
+    if (static_cast<uint32_t>(bins) < full_bins && d_acq_params.pfa > 0.0F && d_acq_params.pfa < 1.0F)
+        {
+            // Same exponential noise model as ThresholdComputeDoppler, with
+            // the false-alarm probability spread over the searched cells only.
+            const double cells = static_cast<double>(d_fft_size) * bins;
+            const double cell_pfa = -std::expm1(std::log1p(-static_cast<double>(d_acq_params.pfa)) / cells);
+            d_threshold = static_cast<float>(-std::log(cell_pfa) / d_fft_size);
+        }
+
+    for (int i = 0; i < bins; ++i)
+        {
+            const float phase_step_rad = static_cast<float>(TWO_PI) * static_cast<float>(doppler_at(i)) / static_cast<float>(d_acq_params.fs_in);
+            std::array<float, 1> phase{};
+            volk_gnsssdr_s32f_sincos_32fc(d_grid_doppler_wipeoffs[i].data(), -phase_step_rad, phase.data(), d_fft_size);
+        }
+}
+
+
 void galileo_e5a_noncoherentIQ_acquisition_caf_cc::set_local_code(std::complex<float> *codeI, std::complex<float> *codeQ)
 {
+    gr::thread::scoped_lock lock(d_setlock);
     // DATA SIGNAL
     // Three replicas of data primary code. CODE A: (1,1,1)
     std::copy(codeI, codeI + d_fft_size, d_fft_if->get_inbuf());
@@ -239,13 +286,17 @@ int galileo_e5a_noncoherentIQ_acquisition_caf_cc::general_work(int noutput_items
     gr_vector_int &ninput_items, gr_vector_const_void_star &input_items,
     gr_vector_void_star &output_items)
 {
+    gr::thread::scoped_lock lock(d_setlock);
     d_det.begin_call(d_sample_counter);
     const int produced = process_input(noutput_items, ninput_items, input_items, output_items);
     if (d_det.enabled())
         {
             // GNSS-SDR.deterministic=true: results reach the control queue
             // before the progress passes their stamp
+            // Dispatch can restart the search and take the block lock.
+            lock.unlock();
             d_det.dispatch(d_channel, [this](int event) { this->message_port_pub(pmt::mp("events"), pmt::from_long(event)); });
+            lock.lock();
             d_det.publish(d_sample_counter, d_active, d_channel);
         }
     return produced;
@@ -300,6 +351,8 @@ int galileo_e5a_noncoherentIQ_acquisition_caf_cc::process_input(int noutput_item
         {
         case 0:
             {
+                // Apply both assistance parameters once for all dwells.
+                update_doppler_grid();
                 // restart acquisition variables
                 d_gnss_synchro->Acq_delay_samples = 0.0;
                 d_gnss_synchro->Acq_doppler_hz = 0.0;
@@ -346,7 +399,7 @@ int galileo_e5a_noncoherentIQ_acquisition_caf_cc::process_input(int noutput_item
                 d_sample_counter += static_cast<uint64_t>(d_fft_size - d_buffer_count);  // sample counter
 
                 // initialize acquisition algorithm
-                int doppler;
+                int peak_bin = -1;
                 uint32_t indext = 0;
                 uint32_t indext_IA = 0;
                 uint32_t indext_IB = 0;
@@ -365,7 +418,9 @@ int galileo_e5a_noncoherentIQ_acquisition_caf_cc::process_input(int noutput_item
                 DLOG(INFO) << "Channel: " << d_channel
                            << " , doing acquisition of satellite: " << d_gnss_synchro->System << " " << d_gnss_synchro->PRN
                            << " , sample stamp: " << d_sample_counter
-                           << ", threshold: " << d_acq_params.threshold
+                           << ", threshold: " << d_threshold
+                           << ", first Doppler: " << d_first_doppler
+                           << ", Doppler bins: " << d_num_doppler_bins
                            << ", doppler_max: " << d_acq_params.doppler_max
                            << ", doppler_step: " << d_acq_params.doppler_step;
 
@@ -378,7 +433,7 @@ int galileo_e5a_noncoherentIQ_acquisition_caf_cc::process_input(int noutput_item
                 for (int doppler_index = 0; doppler_index < d_num_doppler_bins; doppler_index++)
                     {
                         // doppler search steps
-                        doppler = -d_acq_params.doppler_max + d_acq_params.doppler_step * doppler_index;
+                        const auto doppler = doppler_at(doppler_index);
 
                         volk_32fc_x2_multiply_32fc(d_fft_if->get_inbuf(), d_inbuffer.data(),
                             d_grid_doppler_wipeoffs[doppler_index].data(), d_fft_size);
@@ -546,6 +601,7 @@ int galileo_e5a_noncoherentIQ_acquisition_caf_cc::process_input(int noutput_item
                                 // restarted between consecutive dwells in multidwell operation.
                                 if (d_test_statistics < (d_mag / d_input_power) || !d_acq_params.bit_transition_flag)
                                     {
+                                        peak_bin = doppler_index;
                                         d_gnss_synchro->Acq_delay_samples = static_cast<double>(indext % static_cast<int32_t>(d_acq_params.samples_per_code));
                                         d_gnss_synchro->Acq_doppler_hz = static_cast<double>(doppler);
                                         d_gnss_synchro->Acq_samplestamp_samples = d_sample_counter;
@@ -584,22 +640,25 @@ int galileo_e5a_noncoherentIQ_acquisition_caf_cc::process_input(int noutput_item
                     }
                 // std::cout << "d_mag " << d_mag << ".d_sample_counter " << d_sample_counter << ". acq delay " << d_gnss_synchro->Acq_delay_samples<< " indext "<< indext << '\n';
                 // 6 OPTIONAL: CAF filter to avoid Doppler ambiguity in bit transition.
-                if (d_CAF_window_hz > 0)
+                // A narrowed search can have fewer bins than the smoothing
+                // window. With fewer than three, keep the unfiltered peak.
+                const int CAF_bins_half = std::min(d_CAF_window_hz / 2 / d_acq_params.doppler_step, (d_num_doppler_bins - 1) / 2);
+                if (CAF_bins_half > 0)
                     {
-                        int CAF_bins_half;
                         std::array<float, 1> accum{};
-                        CAF_bins_half = d_CAF_window_hz / (2 * d_acq_params.doppler_step);
-                        float weighting_factor;
-                        weighting_factor = 0.5F / static_cast<float>(CAF_bins_half);
-                        // weighting_factor = 0;
-                        // std::cout << "weighting_factor " << weighting_factor << '\n';
+                        // Both sides of the triangular window must decay with
+                        // distance, or a peak can move one bin below its Doppler.
+                        const float weighting_factor = 0.5F / static_cast<float>(CAF_bins_half);
+                        const auto weight = [weighting_factor](int offset) {
+                            return 1.0F - weighting_factor * static_cast<float>(std::abs(offset));
+                        };
                         // Initialize first iterations
                         for (int doppler_index = 0; doppler_index < CAF_bins_half; doppler_index++)
                             {
                                 d_CAF_vector[doppler_index] = 0;
                                 for (int i = 0; i < CAF_bins_half + doppler_index + 1; i++)
                                     {
-                                        d_CAF_vector[doppler_index] += d_CAF_vector_I[i] * (1.0F - weighting_factor * static_cast<float>((doppler_index - i)));
+                                        d_CAF_vector[doppler_index] += d_CAF_vector_I[i] * weight(doppler_index - i);
                                     }
                                 d_CAF_vector[doppler_index] /= 1.0F + static_cast<float>(CAF_bins_half + doppler_index) - weighting_factor * static_cast<float>(CAF_bins_half) * ((static_cast<float>(CAF_bins_half) + 1.0F) / 2.0F) - weighting_factor * static_cast<float>(doppler_index) * (static_cast<float>(doppler_index) + 1.0F) / 2.0F;  // triangles = [n*(n+1)/2]
                                 if (d_both_signal_components)
@@ -607,7 +666,7 @@ int galileo_e5a_noncoherentIQ_acquisition_caf_cc::process_input(int noutput_item
                                         accum[0] = 0;
                                         for (int i = 0; i < CAF_bins_half + doppler_index + 1; i++)
                                             {
-                                                accum[0] += d_CAF_vector_Q[i] * (1.0F - weighting_factor * static_cast<float>(abs(doppler_index - i)));
+                                                accum[0] += d_CAF_vector_Q[i] * weight(doppler_index - i);
                                             }
                                         accum[0] /= 1.0F + static_cast<float>(CAF_bins_half + doppler_index) - weighting_factor * static_cast<float>(CAF_bins_half) * static_cast<float>(CAF_bins_half + 1) / 2.0F - weighting_factor * static_cast<float>(doppler_index) * static_cast<float>(doppler_index + 1) / 2.0F;  // triangles = [n*(n+1)/2]
                                         d_CAF_vector[doppler_index] += accum[0];
@@ -619,7 +678,7 @@ int galileo_e5a_noncoherentIQ_acquisition_caf_cc::process_input(int noutput_item
                                 d_CAF_vector[doppler_index] = 0;
                                 for (int i = doppler_index - CAF_bins_half; i < doppler_index + CAF_bins_half + 1; i++)
                                     {
-                                        d_CAF_vector[doppler_index] += d_CAF_vector_I[i] * (1.0F - weighting_factor * static_cast<float>((doppler_index - i)));
+                                        d_CAF_vector[doppler_index] += d_CAF_vector_I[i] * weight(doppler_index - i);
                                     }
                                 d_CAF_vector[doppler_index] /= 1.0F + 2.0F * static_cast<float>(CAF_bins_half) - 2.0F * weighting_factor * static_cast<float>(CAF_bins_half) * static_cast<float>(CAF_bins_half + 1) / 2.0F;
                                 if (d_both_signal_components)
@@ -627,7 +686,7 @@ int galileo_e5a_noncoherentIQ_acquisition_caf_cc::process_input(int noutput_item
                                         accum[0] = 0;
                                         for (int i = doppler_index - CAF_bins_half; i < doppler_index + CAF_bins_half + 1; i++)
                                             {
-                                                accum[0] += d_CAF_vector_Q[i] * (1 - weighting_factor * static_cast<float>((doppler_index - i)));
+                                                accum[0] += d_CAF_vector_Q[i] * weight(doppler_index - i);
                                             }
                                         accum[0] /= 1.0F + 2.0F * static_cast<float>(CAF_bins_half) - 2.0F * weighting_factor * static_cast<float>(CAF_bins_half) * static_cast<float>(CAF_bins_half + 1) / 2.0F;
                                         d_CAF_vector[doppler_index] += accum[0];
@@ -639,7 +698,7 @@ int galileo_e5a_noncoherentIQ_acquisition_caf_cc::process_input(int noutput_item
                                 d_CAF_vector[doppler_index] = 0;
                                 for (int i = doppler_index - CAF_bins_half; i < static_cast<int>(d_num_doppler_bins); i++)
                                     {
-                                        d_CAF_vector[doppler_index] += d_CAF_vector_I[i] * (1.0F - weighting_factor * static_cast<float>(abs(doppler_index - i)));
+                                        d_CAF_vector[doppler_index] += d_CAF_vector_I[i] * weight(doppler_index - i);
                                     }
                                 d_CAF_vector[doppler_index] /= 1.0F + static_cast<float>(CAF_bins_half) + static_cast<float>(d_num_doppler_bins - doppler_index - 1) - weighting_factor * static_cast<float>(CAF_bins_half) * (static_cast<float>(CAF_bins_half) + 1.0F) / 2.0F - weighting_factor * (d_num_doppler_bins - doppler_index - 1) * static_cast<float>(d_num_doppler_bins - doppler_index) / 2.0F;
                                 if (d_both_signal_components)
@@ -647,17 +706,25 @@ int galileo_e5a_noncoherentIQ_acquisition_caf_cc::process_input(int noutput_item
                                         accum[0] = 0;
                                         for (int i = doppler_index - CAF_bins_half; i < static_cast<int>(d_num_doppler_bins); i++)
                                             {
-                                                accum[0] += d_CAF_vector_Q[i] * (1.0F - weighting_factor * static_cast<float>(abs(doppler_index - i)));
+                                                accum[0] += d_CAF_vector_Q[i] * weight(doppler_index - i);
                                             }
                                         accum[0] /= static_cast<float>(1.0F + static_cast<float>(CAF_bins_half) + static_cast<float>(d_num_doppler_bins - doppler_index - 1) - weighting_factor * static_cast<float>(CAF_bins_half) * static_cast<float>(CAF_bins_half + 1.0) / 2.0 - weighting_factor * static_cast<float>(d_num_doppler_bins - doppler_index - 1) * static_cast<float>(d_num_doppler_bins - doppler_index) / 2.0);
                                         d_CAF_vector[doppler_index] += accum[0];
                                     }
                             }
 
-                        // Recompute the maximum doppler peak
+                        // A weaker dwell must not overwrite the winning Doppler.
+                        // A one-sided window at the edge can also bias a narrow
+                        // search, so only compare peaks with complete windows.
                         volk_gnsssdr_32f_index_max_32u(&indext, d_CAF_vector.data(), d_num_doppler_bins);
-                        doppler = -d_acq_params.doppler_max + d_acq_params.doppler_step * static_cast<int>(indext);
-                        d_gnss_synchro->Acq_doppler_hz = static_cast<double>(doppler);
+                        const auto has_full_window = [this, CAF_bins_half](int bin) {
+                            return bin >= CAF_bins_half && bin < d_num_doppler_bins - CAF_bins_half;
+                        };
+                        const int filtered_bin = static_cast<int>(indext);
+                        if (has_full_window(peak_bin) && has_full_window(filtered_bin))
+                            {
+                                d_gnss_synchro->Acq_doppler_hz = static_cast<double>(doppler_at(filtered_bin));
+                            }
                         // Dump if required, appended at the end of the file
                         if (d_acq_params.dump)
                             {
@@ -673,7 +740,7 @@ int galileo_e5a_noncoherentIQ_acquisition_caf_cc::process_input(int noutput_item
 
                 if (d_well_count == d_acq_params.max_dwells)
                     {
-                        if (d_test_statistics > d_acq_params.threshold)
+                        if (d_test_statistics > d_threshold)
                             {
                                 d_state = 3;  // Positive acquisition
                             }
@@ -698,7 +765,7 @@ int galileo_e5a_noncoherentIQ_acquisition_caf_cc::process_input(int noutput_item
                 DLOG(INFO) << "satellite " << d_gnss_synchro->System << " " << d_gnss_synchro->PRN;
                 DLOG(INFO) << "sample_stamp " << d_sample_counter;
                 DLOG(INFO) << "test statistics value " << d_test_statistics;
-                DLOG(INFO) << "test statistics threshold " << d_acq_params.threshold;
+                DLOG(INFO) << "test statistics threshold " << d_threshold;
                 DLOG(INFO) << "code phase " << d_gnss_synchro->Acq_delay_samples;
                 DLOG(INFO) << "doppler " << d_gnss_synchro->Acq_doppler_hz;
                 DLOG(INFO) << "magnitude " << d_mag;
@@ -740,7 +807,7 @@ int galileo_e5a_noncoherentIQ_acquisition_caf_cc::process_input(int noutput_item
                 DLOG(INFO) << "satellite " << d_gnss_synchro->System << " " << d_gnss_synchro->PRN;
                 DLOG(INFO) << "sample_stamp " << d_sample_counter;
                 DLOG(INFO) << "test statistics value " << d_test_statistics;
-                DLOG(INFO) << "test statistics threshold " << d_acq_params.threshold;
+                DLOG(INFO) << "test statistics threshold " << d_threshold;
                 DLOG(INFO) << "code phase " << d_gnss_synchro->Acq_delay_samples;
                 DLOG(INFO) << "doppler " << d_gnss_synchro->Acq_doppler_hz;
                 DLOG(INFO) << "magnitude " << d_mag;

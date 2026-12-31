@@ -39,6 +39,7 @@
 #include <boost/optional.hpp>
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <memory>
 #include <stdexcept>
 
@@ -227,6 +228,9 @@ Acq_Conf get_acq_conf(
         }
     else if (implementation == "Galileo_E5a_Noncoherent_IQ_Acquisition_CAF")
         {
+            // CAF generates both replicas at fs_in and reports the delay and
+            // sample stamp directly to tracking. Keep this path at full rate.
+            opt_freq = std::numeric_limits<double>::infinity();
             acq_parameters.zero_padding = configuration->property(role + ".Zero_padding", 0);
 
             if (acq_parameters.zero_padding > 0)
@@ -497,6 +501,24 @@ void PcpsAcquisitionAdapterCustom::set_channel_fsm(std::weak_ptr<ChannelFsm> cha
     if (is_type_gr_complex_)
         {
             acquisition_cc_->set_channel_fsm(channel_fsm);
+        }
+}
+
+
+void PcpsAcquisitionAdapterCustom::set_doppler_center(int doppler_center)
+{
+    if (is_type_gr_complex_)
+        {
+            acquisition_cc_->set_doppler_center(doppler_center);
+        }
+}
+
+
+void PcpsAcquisitionAdapterCustom::set_doppler_num_bins(unsigned int doppler_num_bins)
+{
+    if (is_type_gr_complex_)
+        {
+            acquisition_cc_->set_doppler_num_bins(doppler_num_bins);
         }
 }
 

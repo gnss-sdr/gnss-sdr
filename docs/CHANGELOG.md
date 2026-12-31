@@ -139,6 +139,19 @@ All notable changes to GNSS-SDR will be documented in this file.
 - Fixed the BeiDou B1C telemetry decoder when the data component is tracked
   (`Tracking_1D.track_pilot=false`). It never synchronized to the B-CNAV1
   frames, so those channels delivered no navigation data.
+- The visibility-aware acquisition search now uses the reference position and
+  time received from a SUPL 2.0 server, where `GNSS-SDR.AGNSS_ref_location` and
+  `GNSS-SDR.AGNSS_ref_utc_time` are not set. Before the first fix, a server
+  position orders the search without excluding healthy satellites below the
+  mask.
+- Before the first fix, the predicted Doppler window accounts for position
+  uncertainty when using a reference position from SUPL.
+- When acquisition fails in a Doppler window predicted before the first fix, the
+  next attempt for that satellite and signal uses the full grid once. A further
+  failure returns the search to the predicted window.
+- Before the first fix, the receiver learns the frequency offset of its
+  oscillator from the satellites it already tracks, which narrows the predicted
+  Doppler window of receivers with a poor oscillator.
 
 ### Improvements in Efficiency:
 

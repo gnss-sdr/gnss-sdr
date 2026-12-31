@@ -32,7 +32,10 @@
 #include <utility>
 #include <vector>
 
+class Agnss_Ref_Location;
+class Agnss_Ref_Time;
 class ConfigurationInterface;
+class Gnss_Synchro;
 class Monitor_Pvt;
 class PvtInterface;
 
@@ -57,6 +60,8 @@ class PvtInterface;
  * infinity if nothing was classified.
  * \param only_prns optional (system, PRN) filter; requires unchanged position/time.
  * \param glonass_strict_health also reject the Bn MSB; ln always marks unhealthy.
+ * \param unhealthy_out optional output for the unhealthy satellites, also
+ * listed in \a below_mask_out, wherever they are in the sky.
  * \return (floor(elevation) in degrees, satellite) pairs, highest elevation first.
  */
 std::vector<std::pair<int, Gnss_Satellite>> compute_visible_satellites(
@@ -68,7 +73,8 @@ std::vector<std::pair<int, Gnss_Satellite>> compute_visible_satellites(
     double almanac_max_age_s = std::numeric_limits<double>::infinity(),
     double* seconds_until_next_expiry_out = nullptr,
     const std::set<std::pair<std::string, uint32_t>>* only_prns = nullptr,
-    bool glonass_strict_health = true);
+    bool glonass_strict_health = true,
+    std::set<std::pair<std::string, uint32_t>>* unhealthy_out = nullptr);
 
 
 /*!
@@ -94,6 +100,36 @@ public:
      */
     void SetCommandReference(time_t utc_time, const std::array<float, 3>& LLH,
         const Monitor_Pvt& current_fix, double receiver_time_s);
+
+    /*!
+     * \brief Supplies the reference position and GPS time of an assistance
+     * server, the time anchored to sample time \a receiver_time_s. Each fills
+     * what the configuration leaves unset (GNSS-SDR.AGNSS_ref_location,
+     * GNSS-SDR.AGNSS_ref_utc_time); an invalid one is ignored, and so is a
+     * week that is not a full GPS week. Unlike SetCommandReference(), Doppler
+     * prediction stays available. A server position is that of the
+     * configured cell: before the first fix, Tick() does not exclude any
+     * satellite from it. Forces the next Tick() to recompute if anything
+     * changed.
+     * \param position_uncertainty_m radius (m) around the server position.
+     */
+    void SetAgnssReference(const Agnss_Ref_Location& location, double position_uncertainty_m,
+        const Agnss_Ref_Time& time, double receiver_time_s);
+
+    /*!
+     * \brief Before the first fix, estimates the offset of the receiver
+     * oscillator from the channels in \a tracking whose navigation message is
+     * synchronized, which rules out false locks: the difference between their
+     * geometric and their measured Doppler is common to all of them. Once at
+     * least two satellites agree, it takes the place of
+     * GNSS-SDR.clock_frequency_offset_ppm in the predicted Doppler, and of
+     * GNSS-SDR.clock_frequency_max_error_ppm in its uncertainty. Runs at most
+     * once per second of sample time, and only if the Doppler is predicted
+     * before the fix. GLONASS is left out.
+     * \return true if the offset was learned or changed noticeably
+     */
+    bool LearnClockOffset(const std::shared_ptr<PvtInterface>& pvt_ptr, const Monitor_Pvt& fix_status,
+        const std::map<int, std::shared_ptr<Gnss_Synchro>>& tracking, double receiver_time_s);
 
     /*!
      * \brief Refresh visibility using telecommand, fix, then AGNSS reference priority.
@@ -125,8 +161,10 @@ public:
         double& doppler_hz) const;
 
     // Doppler uncertainty half-width (Hz): zero for a live fix, otherwise the
-    // configured clock-error and speed bounds projected onto this carrier.
-    // Missing/invalid bounds return infinity; explicit zero bounds are allowed.
+    // configured clock-error and speed bounds plus the largest geometric
+    // Doppler change over the AGNSS reference position uncertainty, projected
+    // onto this carrier. Missing/invalid clock or speed bounds return infinity;
+    // explicit zero bounds are allowed.
     double PredictedDopplerUncertaintyHz(const Monitor_Pvt& fix_status, const std::string& signal) const;
 
 private:
@@ -182,10 +220,30 @@ private:
     double agnss_ref_lat_deg_;
     double agnss_ref_lon_deg_;
 
-    // GNSS-SDR.AGNSS_ref_utc_time, falling back to wall-clock time if unset.
-    // Initial epoch for the no-fix fallback; in replay runs the wall clock is
-    // unrelated to the GNSS time in the samples, so configure it explicitly.
-    time_t agnss_ref_utc_time_;
+    // Position uncertainty from SUPL, in meters. Zero for a configured position.
+    double agnss_ref_position_uncertainty_m_;
+
+    // GPS epoch of the no-fix fallback at sample time agnss_ref_receiver_time_s_.
+    // GNSS-SDR.AGNSS_ref_utc_time at sample time 0, falling back to wall-clock
+    // time if unset, until SetAgnssReference() supplies a server time. In
+    // replay runs the wall clock and the server time are unrelated to the GNSS
+    // time in the samples, so configure it explicitly.
+    gtime_t agnss_ref_gps_time_{};
+    double agnss_ref_receiver_time_s_;
+    bool agnss_ref_location_configured_;
+    bool agnss_ref_time_configured_;
+    bool agnss_ref_location_from_server_{false};
+    bool agnss_reference_changed_{false};
+
+    // Oscillator offset learned before the first fix (ppm, NaN until then),
+    // the spread of the satellites it comes from, and when it was last tried
+    double learned_clock_offset_ppm_{std::numeric_limits<double>::quiet_NaN()};
+    double learned_clock_spread_ppm_{0.0};
+    double last_clock_learning_s_{-1.0e9};
+    bool clock_learning_disagreed_{false};  // to log a disagreement once
+
+    // Epoch of the no-fix fallback at the given sample time
+    gtime_t AgnssReferenceEpoch(double receiver_time_s) const;
 
     // Opt-in pre-fix prediction from the AGNSS reference (default false).
     bool doppler_prediction_before_fix_;
